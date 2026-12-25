@@ -608,3 +608,28 @@ func TestFullHistoryStillUnwinds(t *testing.T) {
 	add(t, s, task, 3, "step_completed", "undo pay", `{}`)
 	must(t, finish(s, id, task.Epoch, StatusDead, nil, nil))
 }
+
+// A step in flight leaves no event, so the first compensation takes its position.
+func TestUndoKeyIsNeverAStepKey(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	id := task.Run.ID
+	add(t, s, task, 0, "step_intent", "pay", `{"undo":true}`)
+	add(t, s, task, 0, "step_completed", "pay", `{}`)
+	inFlight := task.StepKey(1) // its effect happens, then the worker dies
+	expire(t, s, id)
+	_, err := s.ReapExpired(ctx)
+	must(t, err)
+	must(t, cancel(s, id))
+	task = claimOne(t, s)
+	equal(t, *task.Run.UnwindAt, 1)
+	add(t, s, task, 1, "step_completed", "undo pay", `{}`)
+	equal(t, task.StepKey(1), inFlight) // the position alone cannot tell them apart
+	equal(t, task.UndoKey(0), id+":0:0:undo")
+	for seq := range 3 {
+		if task.UndoKey(0) == task.StepKey(seq) {
+			t.Fatalf("the undo shares the key of step %d", seq)
+		}
+	}
+}

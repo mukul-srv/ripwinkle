@@ -36,6 +36,16 @@ func (t Task) Generation(seq int) (n int) {
 	return n
 }
 
+// StepKey is the idempotency key of the step at a position.
+func (t Task) StepKey(seq int) string {
+	return fmt.Sprintf("%s:%d:%d", t.Run.ID, seq, t.Generation(seq))
+}
+
+// UndoKey is the idempotency key of the compensation of the step at seq. It is
+// not made from the compensation's own position, which a step that was in
+// flight, and so left no event, may have had before.
+func (t Task) UndoKey(seq int) string { return t.StepKey(seq) + ":undo" }
+
 const claimable = `queue = $1 AND status IN ('queued','waiting') AND workflow = ANY($2)
 	AND run_at <= clock_timestamp() AND (deadline_at IS NULL OR deadline_at > clock_timestamp()
 		OR cancel_reason IS NOT NULL OR unwind_at IS NOT NULL)`
