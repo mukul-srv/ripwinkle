@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -125,10 +126,11 @@ func cascaded(ctx context.Context, tx pgx.Tx, evs []*Event) (seqs []int, err err
 }
 
 // startUnwind writes unwind_started once and returns it. open lists the
-// positions below at_seq that the unwinding worker has no result for: a child
-// result written during its claim does not count, so that every later replay
-// raises Cancelled where the first one did.
-func startUnwind(ctx context.Context, tx pgx.Tx, r *Run) (*Event, error) {
+// positions below at_seq that the unwinding worker has no result for. A child or
+// gateway result written during its claim counts only if the worker names the
+// position in seen, so that every later replay raises Cancelled where the first
+// one did.
+func startUnwind(ctx context.Context, tx pgx.Tx, r *Run, seen []int) (*Event, error) {
 	if r.UnwindAt != nil {
 		evs, err := collect[Event](ctx, tx, `SELECT `+eventCols+` FROM events
 			WHERE run_id = $1 AND type = 'unwind_started'`, r.ID)
@@ -158,11 +160,23 @@ func startUnwind(ctx context.Context, tx pgx.Tx, r *Run) (*Event, error) {
 		return nil, err
 	}
 	atSeq := 0
-	done := map[int]bool{}
-	for _, e := range evs {
+	done, finished := map[int]bool{}, map[int]bool{}
+	for i, e := range evs { // by position, then in write order
 		atSeq = max(atSeq, *e.Seq+1)
-		if terminal(e.Type) && !(e.Type == "child_done" && e.ID > claimed) {
+		if !terminal(e.Type) {
+			continue
+		}
+		finished[*e.Seq] = true
+		// the http_done right after an http_unknown is the worker's own answer
+		answer := i > 0 && *evs[i-1].Seq == *e.Seq && evs[i-1].Type == "http_unknown"
+		late := e.ID > claimed && (e.Type == "child_done" || e.Type == "http_done" && !answer)
+		if !late || slices.Contains(seen, *e.Seq) {
 			done[*e.Seq] = true
+		}
+	}
+	for _, seq := range seen {
+		if !finished[seq] {
+			return nil, fmt.Errorf("%w: seen: position %d has no result", ErrInvalid, seq)
 		}
 	}
 	open := []int{}

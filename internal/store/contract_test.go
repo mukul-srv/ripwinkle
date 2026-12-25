@@ -343,6 +343,62 @@ func TestUnwindHidesLateChildResult(t *testing.T) {
 	equal(t, summary(claimOne(t, s).Events), "[0:child_started unwind_started]")
 }
 
+// A result that arrives during the unwinding claim is live only if the worker
+// says that it has it, so that the first unwind and every replay agree.
+func TestUnwindAndResultsOfTheClaim(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	id := task.Run.ID
+	request(t, s, task, 0, "")
+	settled(t, s, sendCall(t, s), Answered)
+	must(t, s.Release(ctx, id, task.Epoch))
+	task = claimOne(t, s) // 0 is from before this claim
+	for _, seq := range []int{1, 2} {
+		request(t, s, task, seq, "")
+		settled(t, s, sendCall(t, s), Answered)
+	}
+	request(t, s, task, 3, `,"mode":"check"`)
+	settled(t, s, sendCall(t, s), Unknown)
+	add(t, s, task, 3, "http_done", "call", `{"outcome":"checked"}`) // the worker's own
+	for _, seq := range []int{4, 5} {
+		startChild(t, s, task, seq, NewRun{Workflow: "kid"})
+		kid := claim(t, s, "kid", 1)[0]
+		must(t, finish(s, kid.Run.ID, kid.Epoch, StatusSucceeded, js(`1`), nil))
+	}
+	request(t, s, task, 6, "")
+	must(t, cancel(s, id))
+
+	for _, bad := range []string{`{"seen":[6]}`, `{"seen":[9]}`, `{"seen":"x"}`} {
+		_, err := appendEv(s, task, 0, "unwind_started", "", bad)
+		wantErr(t, err, ErrInvalid)
+	}
+	e := add(t, s, task, 0, "unwind_started", "", `{"seen":[0,1,3,4]}`)
+	equal(t, string(e.Data), `{"at_seq":7,"open":[2,5,6],"reason":"cancel"}`)
+	equal(t, add(t, s, task, 0, "unwind_started", "", `{"seen":[2]}`).ID, e.ID)
+	const want = "[0:http_requested 0:http_sending 0:http_done 1:http_requested 1:http_sending 1:http_done " +
+		"2:http_requested 2:http_sending 3:http_requested 3:http_sending 3:http_unknown 3:http_done " +
+		"4:child_started 4:child_done 5:child_started 6:http_requested unwind_started]"
+	equal(t, history(t, s, id), want)
+	must(t, s.Release(ctx, id, task.Epoch))
+	equal(t, summary(claimOne(t, s).Events), want)
+}
+
+// The first event of a fork can be an http_done without its request.
+func TestUnwindOfForkedCall(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	request(t, s, task, 0, "")
+	settled(t, s, sendCall(t, s), Answered)
+	must(t, finish(s, task.Run.ID, task.Epoch, StatusSucceeded, js(`1`), nil))
+	f, err := s.Fork(ctx, task.Run.ID, 1, nil)
+	must(t, err)
+	must(t, cancel(s, f.ID))
+	equal(t, summary(claimOne(t, s).Events), "[0:http_done unwind_started]")
+	equal(t, lastData(t, s, f.ID), `{"at_seq":1,"open":[],"reason":"cancel"}`)
+}
+
 func ptr[T any](v T) *T { return &v }
 
 func TestCascade(t *testing.T) {

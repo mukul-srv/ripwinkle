@@ -214,7 +214,7 @@ func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string, b
 			return Task{}, err
 		}
 		if !busy {
-			if _, err := startUnwind(ctx, tx, r); err != nil {
+			if _, err := startUnwind(ctx, tx, r, nil); err != nil {
 				return Task{}, err
 			}
 		}
@@ -460,7 +460,8 @@ func repeated(old []*Event, e NewEvent, data json.RawMessage, epoch int64) (*Eve
 }
 
 // AppendEvents writes all the events or none, and returns the stored ones.
-// For unwind_started the store fills in the data and Seq is ignored.
+// For unwind_started the worker's data is {seen}, the store fills in the rest and
+// Seq is ignored.
 func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, events []NewEvent) (stored []*Event, err error) {
 	err = s.leased(ctx, runID, epoch, false, func(tx pgx.Tx, r *Run) error {
 		for _, e := range events {
@@ -468,7 +469,15 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 			case "step_completed", "step_failed", "step_attempt_failed", "step_intent", "sleep_started",
 				"signal_waiting", "marker", "http_requested", "http_done":
 			case "unwind_started":
-				ev, err := startUnwind(ctx, tx, r)
+				var d struct {
+					Seen []int `json:"seen"`
+				}
+				if len(e.Data) > 0 {
+					if err := json.Unmarshal(e.Data, &d); err != nil {
+						return fmt.Errorf("%w: unwind_started: seen", ErrInvalid)
+					}
+				}
+				ev, err := startUnwind(ctx, tx, r, d.Seen)
 				if err != nil {
 					return err
 				}

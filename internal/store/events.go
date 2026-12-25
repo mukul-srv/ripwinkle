@@ -74,7 +74,7 @@ func addEvent(ctx context.Context, tx pgx.Tx, r *Run, seq *int, typ, name, fp st
 
 // liveEvents returns the events with a position that no later reset covers,
 // ordered by position. A terminal event at a position that unwind_started lists
-// as open (a child result the unwinding worker never saw) is left out. A nil
+// as open (a result the unwinding worker never saw) is left out. A nil
 // seqs means all positions.
 func liveEvents(ctx context.Context, q querier, runID string, seqs []int) ([]*Event, error) {
 	return collect[Event](ctx, q, `SELECT `+eventCols+` FROM events e
@@ -86,7 +86,7 @@ func liveEvents(ctx context.Context, q querier, runID string, seqs []int) ([]*Ev
 const live = `NOT EXISTS (SELECT 1 FROM events r WHERE r.run_id = e.run_id AND r.type = 'reset' AND r.id > e.id
 			AND ((r.data->>'from_seq')::int <= e.seq
 				OR e.seq IN (SELECT x::int FROM json_array_elements_text(r.data->'seqs') x)))
-		AND NOT (e.type = 'child_done' AND EXISTS (SELECT 1 FROM events u
+		AND NOT (e.type IN ('child_done','http_done') AND EXISTS (SELECT 1 FROM events u
 			WHERE u.run_id = e.run_id AND u.type = 'unwind_started'
 			AND e.seq IN (SELECT x::int FROM json_array_elements_text(u.data->'open') x)))`
 
