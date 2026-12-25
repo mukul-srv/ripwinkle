@@ -14,8 +14,8 @@
 // before the run (lockParent). A cascade then goes down, oldest child first. The
 // successor of ContinueAsNew shares the parent of the run it replaces. A
 // transaction never holds two unrelated run trees that it had to wait for (the
-// reapers and Heartbeat use one transaction per run). The reaper row is locked
-// alone.
+// reapers and Heartbeat use one transaction per run); writeBatch holds many and
+// waits for none. The reaper row is locked alone.
 package store
 
 import (
@@ -80,7 +80,8 @@ const (
 
 // Store is safe for concurrent use.
 type Store struct {
-	pool *pgxpool.Pool
+	pool   *pgxpool.Pool
+	writes *batcher
 	// Lease is how long a claim or heartbeat holds a run.
 	Lease time.Duration
 	// Retention is how long Prune keeps a finished run.
@@ -88,7 +89,7 @@ type Store struct {
 }
 
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, Lease: 30 * time.Second, Retention: 30 * 24 * time.Hour}
+	return &Store{pool: pool, writes: &batcher{pool: pool}, Lease: 30 * time.Second, Retention: 30 * 24 * time.Hour}
 }
 
 type querier interface {
@@ -226,7 +227,8 @@ func (s *Store) onHead(ctx context.Context, id string, withParent bool, fn func(
 	}
 }
 
-// leased is the only door for worker writes: it locks the run row and requires
+// leased is the only door for worker writes, apart from writeBatch, which makes
+// the same check: it locks the run row and requires
 // status = running and the caller's epoch. withParent is for calls that may end
 // the run.
 func (s *Store) leased(ctx context.Context, id string, epoch int64, withParent bool, fn func(pgx.Tx, *Run) error) error {

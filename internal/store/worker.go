@@ -483,10 +483,34 @@ func repeated(old []*Event, e NewEvent, data json.RawMessage, epoch int64) (*Eve
 	return nil, nil
 }
 
+// admit returns the stored event that e repeats, or nil if e may be added to r.
+// old holds the live events of its position.
+func admit(r *Run, old []*Event, e NewEvent, data json.RawMessage) (*Event, error) {
+	ev, err := repeated(old, e, data, r.Epoch)
+	if ev != nil || err != nil {
+		return ev, err
+	}
+	if r.UnwindAt != nil && e.Seq < *r.UnwindAt {
+		return nil, fmt.Errorf("%w: position %d is closed by the unwind", ErrInvalidState, e.Seq)
+	}
+	// results of open positions and compensations always fit, or an effect could
+	// be neither recorded nor undone
+	full := r.HistoryLen >= MaxHistory || r.HistoryBytes+len(data)+len(e.Name)+len(e.FP) > MaxHistoryBytes
+	if full && len(old) == 0 && r.UnwindAt == nil {
+		return nil, ErrHistoryFull
+	}
+	return nil, nil
+}
+
 // AppendEvents writes all the events or none, and returns the stored ones.
 // For unwind_started the worker's data is {seen}, the store fills in the rest and
 // Seq is ignored.
 func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, events []NewEvent) (stored []*Event, err error) {
+	if batchable(events) {
+		if stored, err = s.writes.append(ctx, runID, epoch, events); !errors.Is(err, errAlone) {
+			return stored, err
+		}
+	}
 	err = s.leased(ctx, runID, epoch, false, func(tx pgx.Tx, r *Run) error {
 		for _, e := range events {
 			switch e.Type {
@@ -528,20 +552,11 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 			if err != nil {
 				return err
 			}
-			ev, err := repeated(old, e, raw, r.Epoch)
+			ev, err := admit(r, old, e, raw)
 			if err != nil {
 				return err
 			}
 			if ev == nil {
-				if r.UnwindAt != nil && e.Seq < *r.UnwindAt {
-					return fmt.Errorf("%w: position %d is closed by the unwind", ErrInvalidState, e.Seq)
-				}
-				// results of open positions and compensations always fit, or
-				// an effect could be neither recorded nor undone
-				full := r.HistoryLen >= MaxHistory || r.HistoryBytes+len(raw)+len(e.Name)+len(e.FP) > MaxHistoryBytes
-				if full && len(old) == 0 && r.UnwindAt == nil {
-					return ErrHistoryFull
-				}
 				if kind(e.Type) == "http" {
 					if err := checkHTTP(e, raw, old); err != nil {
 						return err
