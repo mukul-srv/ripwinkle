@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -78,7 +79,7 @@ type handler func(r *http.Request) (int, any, error)
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	route := func(pattern string, allow role, h handler) {
-		mux.Handle(pattern, s.guard(allow, func(w http.ResponseWriter, r *http.Request) {
+		counted := s.guard(allow, func(w http.ResponseWriter, r *http.Request) {
 			status, body, err := h(r)
 			code := ""
 			if err != nil {
@@ -88,7 +89,11 @@ func (s *Server) Handler() http.Handler {
 			}
 			s.metrics.Add(telemetry.Series("ripwinkle_requests_total", "route", pattern,
 				"status", strconv.Itoa(status), "code", code), 1)
-		}))
+		})
+		if allow == admin { // every admin route writes
+			counted = s.audit(pattern, counted)
+		}
+		mux.Handle(pattern, counted)
 	}
 	route("POST /v1/runs", worker, s.createRun)
 	route("GET /v1/runs", read, s.listRuns)
@@ -166,6 +171,28 @@ func hostname(hostport string) string {
 		return host
 	}
 	return strings.Trim(hostport, "[]")
+}
+
+// audit logs one line for each admin write, refused ones too. It never logs a
+// token, a body or an error text, which can repeat the body.
+func (s *Server) audit(route string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(answer, r)
+		s.log.Info("admin write", "route", route, "target", cmp.Or(r.PathValue("id"), r.PathValue("name")),
+			"status", answer.status, "remote", r.RemoteAddr)
+	})
+}
+
+// statusWriter keeps the status of an answer. Every answer of the API sets one.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
 }
 
 // guard checks the protocol version and the token of an API request.

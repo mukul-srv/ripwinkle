@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -605,4 +606,45 @@ func TestPausedScheduleStaysPausedAcrossRestart(t *testing.T) {
 	eventually(t, "the resumed schedule fires", func() bool {
 		return len(a.do(200, "GET", "/v1/runs", nil)["runs"].([]any)) > 0
 	})
+}
+
+func TestAdminWritesAreLogged(t *testing.T) {
+	bus, err := wake.New(redisOff)
+	must(t, err)
+	var log bytes.Buffer
+	tokens := Tokens{Admin: "SECRET-A", Worker: "SECRET-W", Read: "SECRET-R"}
+	web := httptest.NewServer(New(newStore(t), bus, tokens, slog.New(slog.NewJSONHandler(&log, nil))).Handler())
+	as := func(token string) api { return api{t: t, url: web.URL, token: token} }
+
+	// neither a read nor the start of a run is an admin write
+	id := as(tokens.Admin).create(obj{"workflow": "wf"})
+	as(tokens.Read).do(200, "GET", "/v1/queues", nil)
+
+	as(tokens.Admin).do(200, "POST", "/v1/runs/"+id+"/signals", obj{"name": "go", "payload": "SECRET-P"})
+	as(tokens.Read).do(403, "POST", "/v1/runs/"+id+"/cancel", nil)
+	as("SECRET-nope").do(401, "DELETE", "/v1/schedules/nightly", nil)
+	as(tokens.Admin).do(400, "PUT", "/v1/queues/q", `{"SECRET-B`)
+	web.Close() // waits for the handlers
+
+	if strings.Contains(log.String(), "SECRET") {
+		t.Fatal("a token or a body is in the log", log.String())
+	}
+	var got []string
+	for line := range strings.Lines(log.String()) {
+		var l obj
+		must(t, json.Unmarshal([]byte(line), &l))
+		if l["msg"] != "admin write" || l["remote"] == "" {
+			t.Fatal(line)
+		}
+		got = append(got, fmt.Sprint(l["route"], " ", l["target"], " ", l["status"]))
+	}
+	want := []string{
+		"POST /v1/runs/{id}/signals " + id + " 200",
+		"POST /v1/runs/{id}/cancel " + id + " 403",
+		"DELETE /v1/schedules/{name} nightly 401",
+		"PUT /v1/queues/{name} q 400",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("log = %q, want %q", got, want)
+	}
 }
