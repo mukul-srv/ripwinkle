@@ -1,0 +1,249 @@
+const { default: AxeBuilder } = require('@axe-core/playwright');
+const { test, expect, call, json, claim, logIn, TOKENS } = require('./fixtures');
+
+const heading = (page, name) => page.getByRole('heading', { level: 1, name });
+const rows = (page) => page.locator('tbody tr');
+const runID = async (workflow) => (await json(`/v1/runs?workflow=${workflow}`)).runs[0].id;
+const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
+const PAGES = [['#/', 'Overview'], ['#/runs', 'Runs'], ['#/schedules', 'Schedules'], ['#/queues', 'Queues'], ['#/workers', 'Workers']];
+
+// visit calls check on every page, with all its details open.
+async function visit(page, check) {
+  const hashes = [...PAGES, ['#/runs?view=action', 'Runs']];
+  for (const workflow of ['keyed', 'parent', 'broken']) hashes.push(['#/run/' + await runID(workflow), 'Run']);
+  for (const [hash, name] of hashes) {
+    await go(page, hash);
+    await expect(heading(page, name)).toBeVisible();
+    await expect(page.locator('#main .loading')).toHaveCount(0);
+    for (const summary of await page.locator('#main summary:visible').all()) await summary.click();
+    await check(hash);
+  }
+}
+
+test.describe('login and role', () => {
+  test('a wrong token is refused', async ({ page }) => {
+    await page.goto('/');
+    await page.getByLabel('Token (admin or read)').fill('nonsense');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText('The token was not accepted.');
+    await expect(page.locator('#nav')).toBeHidden();
+  });
+
+  test('admin logs in, stays after a reload, and logs out', async ({ page }) => {
+    await logIn(page);
+    await expect(page.locator('#role')).toHaveText('');
+    await page.reload();
+    await expect(heading(page, 'Overview')).toBeVisible();
+    await page.getByRole('button', { name: 'Log out' }).click();
+    await expect(heading(page, 'Log in')).toBeVisible();
+    await page.reload();
+    await expect(heading(page, 'Log in')).toBeVisible();
+  });
+
+  test('a read token offers no change', async ({ page }) => {
+    await logIn(page, TOKENS.read);
+    await expect(page.locator('#role')).toHaveText('read only');
+    const writes = page.locator('#main button:visible')
+      .filter({ hasText: /Start|Send|Save|Pause|Delete|Edit|Run now|Retry|Cancel|Dismiss|Fork/ });
+    await visit(page, async (hash) => {
+      await expect(writes, hash).toHaveCount(0);
+      await expect(page.locator('#main input[type=checkbox]:enabled:visible'), hash).toHaveCount(0);
+    });
+  });
+});
+
+test('each page shows the seeded data', async ({ page }) => {
+  await logIn(page);
+  const main = page.locator('#main');
+  await expect(main).toContainText('Needs action');
+  await expect(main).toContainText('Queue health');
+  await page.getByRole('link', { name: 'Runs', exact: true }).click();
+  await expect(rows(page).filter({ hasText: 'broken' })).toContainText('the broken failed');
+  await rows(page).filter({ hasText: 'broken' }).getByRole('link').click();
+  await expect(heading(page, 'Run')).toBeVisible();
+  await expect(main).toContainText('run finished');
+  await page.getByRole('link', { name: 'Schedules' }).click();
+  await expect(page.getByRole('heading', { name: 'seeded' })).toBeVisible();
+  await page.getByRole('link', { name: 'Queues' }).click();
+  await expect(page.getByRole('form', { name: 'Limits of queue default' })).toBeVisible();
+  await page.getByRole('link', { name: 'Workers' }).click();
+  await expect(main).toContainText('seeder');
+});
+
+test('each run filter narrows the list', async ({ page }) => {
+  const parent = await runID('parent');
+  await call('/v1/runs', 'POST', { workflow: 'held' });
+  await claim('held', 'filtering'); // only a running run has a worker
+  const workflows = async (query) => (await json('/v1/runs?limit=100&' + query)).runs.map((r) => r.workflow).sort();
+  const all = await workflows('');
+  await logIn(page);
+  await go(page, '#/runs');
+  await expect(rows(page)).toHaveCount(all.length);
+
+  const minute = (offset) => {
+    const d = new Date(Date.now() + offset);
+    return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+  };
+  const cases = [
+    ['Status', 'dead', ['broken', 'forgotten']],
+    ['Workflow', 'done', ['done']],
+    ['Queue', 'other', ['keyed']],
+    ['Worker', 'filtering', ['held']],
+    ['Parent run', parent, ['kid']],
+    ['Concurrency key', 'customer-7', ['keyed']],
+    ['Idempotency key', 'order-42', ['keyed']],
+    ['Waiting for signal (* is any)', 'approve', ['approval']],
+    ['Created after', minute(3600000), []],
+    ['Created before', minute(-3600000), []],
+    ['Created after', minute(-3600000), all],
+    ['Created before', minute(3600000), all],
+    ['Dismissed', 'true', ['forgotten']],
+  ];
+  // not the form that starts a run, which has some of the same labels
+  const filters = page.locator('form', { has: page.getByRole('button', { name: 'Filter' }) });
+  for (const [label, value, want] of cases) {
+    await go(page, '#/runs');
+    await expect(page.getByRole('link', { name: 'Clear filters' })).toHaveCount(0);
+    if (!['Status', 'Workflow', 'Queue'].includes(label)) await page.getByText('More filters').click();
+    // the label of a list holds its options too, so lists are found by their role
+    if (label === 'Status' || label === 'Dismissed') await filters.getByRole('combobox', { name: label }).selectOption(value);
+    else await filters.getByLabel(label, { exact: true }).fill(value);
+    await page.getByRole('button', { name: 'Filter' }).click();
+    await expect(page.getByRole('link', { name: 'Clear filters' }), label).toBeVisible();
+    await expect.poll(async () => (await rows(page).locator('td[data-label=Workflow]').allInnerTexts()).sort(), { message: label })
+      .toEqual(want);
+  }
+  await go(page, '#/runs?view=action');
+  await expect(rows(page)).toHaveCount(2); // broken and stuck
+  await go(page, '#/runs?view=waiting');
+  await expect(rows(page)).toHaveCount(1);
+});
+
+test('a bulk action skips a run that changed meanwhile', async ({ page }) => {
+  for (let i = 0; i < 3; i++) await call('/v1/runs', 'POST', { workflow: 'many' });
+  const changed = (await json('/v1/runs?workflow=many')).runs.at(-1).id;
+  await page.route('**/cancel', async (route) => {
+    // the oldest run ends between the confirmation and its request
+    if (route.request().url().includes(changed)) {
+      const { epoch } = await claim('many');
+      await call(`/v1/worker/runs/${changed}/finish`, 'POST', { epoch, status: 'succeeded' }, TOKENS.worker);
+    }
+    await route.continue();
+  });
+  page.on('dialog', (d) => d.accept());
+  await logIn(page);
+  await go(page, '#/runs?workflow=many');
+  await expect(rows(page)).toHaveCount(3);
+  await page.getByLabel('Select page').check();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('#main')).toContainText('Cancel finished: 2 done, 1 skipped, 0 failed.');
+  expect((await json('/v1/runs?workflow=many&status=cancelled')).runs).toHaveLength(2);
+});
+
+test('a signal completes a run', async ({ page }) => {
+  const id = await runID('approval');
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  await expect(page.locator('#main')).toContainText('Signal "approve"');
+  await page.getByText('Send signal', { exact: true }).click();
+  await expect(page.getByLabel('Signal name')).toHaveValue('approve');
+  await page.getByLabel(/^Payload \(JSON/).fill('{"by":"tester"}');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Signal sent.');
+  // the worker's part: take the woken run and finish it
+  const { epoch } = await claim('approval');
+  await call(`/v1/worker/runs/${id}/finish`, 'POST', { epoch, status: 'succeeded', output: 'approved' }, TOKENS.worker);
+  await expect(page.locator('#main dl')).toContainText('succeeded');
+});
+
+test('editing a schedule keeps a large number exact', async ({ page }) => {
+  const big = '12345678901234567890';
+  await call('/v1/schedules/nightly', 'PUT', `{"cron":"@every 1h","workflow":"report","overlap":"skip","input":{"n":${big}}}`);
+  await logIn(page);
+  await go(page, '#/schedules');
+  await page.locator('[data-key="edit nightly Edit"]').click();
+  await expect(page.getByLabel(/^Input \(JSON/)).toHaveValue(new RegExp(big));
+  await page.getByLabel(/^Cron \(UTC/).fill('@every 2h');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Saved nightly.');
+  const saved = await call('/v1/schedules');
+  expect(saved).toContain(big);
+  expect(saved).toContain('@every 2h');
+});
+
+test('the page recovers when the server restarts', async ({ page, server }) => {
+  await logIn(page);
+  await go(page, '#/runs');
+  await expect(page.locator('#live')).toHaveText('live');
+  await server.stop();
+  await expect(page.locator('#live')).toHaveText('reconnecting');
+  await expect(page.getByRole('alert')).toHaveText('The server cannot be reached.');
+  await server.start();
+  await call('/v1/runs', 'POST', { workflow: 'after-restart' });
+  await expect(page.locator('#live')).toHaveText('live');
+  await expect(rows(page).filter({ hasText: 'after-restart' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveText('');
+});
+
+test('no page scrolls sideways at 400 px', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await logIn(page);
+  await visit(page, async (hash) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(400);
+  });
+});
+
+test('the keyboard alone does the work', async ({ page, browserName }) => {
+  // Safari on macOS moves to links with Alt+Tab. Other WebKit builds have no key
+  // for that, so there the link is focused by the test.
+  const mac = process.platform === 'darwin';
+  const tab = browserName === 'webkit' && mac ? 'Alt+Tab' : 'Tab';
+  const tabTo = async (target, key = tab) => {
+    for (let i = 0; i < 80; i++) {
+      if (await target.evaluate((el) => el === document.activeElement)) return;
+      await page.keyboard.press(key);
+    }
+    await expect(target).toBeFocused();
+  };
+  await page.goto('/');
+  await expect(page.getByLabel('Token (admin or read)')).toBeFocused();
+  await page.keyboard.type(TOKENS.admin);
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Overview')).toBeFocused();
+  // backwards to the menu: Tab past the end of a page leaves it in some browsers
+  const link = page.getByRole('link', { name: 'Runs', exact: true });
+  if (browserName === 'webkit' && !mac) await link.focus();
+  else await tabTo(link, 'Shift+' + tab);
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Runs')).toBeFocused();
+  await tabTo(page.locator('summary', { hasText: 'Start run' }));
+  await page.keyboard.press('Enter');
+  await tabTo(page.locator('details[open] form input').first());
+  await page.keyboard.type('typed');
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Run')).toBeVisible();
+  await expect(page.locator('#main dl')).toContainText('typed');
+  page.on('dialog', (d) => d.accept());
+  await tabTo(page.getByRole('button', { name: 'Cancel', exact: true }));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main dl')).toContainText('cancelled');
+  // the button is gone: focus must not fall out of the page
+  await expect(heading(page, 'Run')).toBeFocused();
+});
+
+for (const scheme of ['light', 'dark']) {
+  test(`no accessibility violation, ${scheme}`, async ({ page, browserName }) => {
+    // WebKit draws a dark native button, but reports the light grey of the old
+    // one as its background (seen in a screenshot)
+    const wrong = (n) => browserName === 'webkit' && scheme === 'dark' && n.any[0]?.data?.bgColor === '#c0c0c0';
+    await page.emulateMedia({ colorScheme: scheme });
+    const scan = async (where) => {
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.flatMap((v) => v.nodes.filter((n) => !wrong(n)).map((n) => `${v.id} ${n.target}: ${n.any[0]?.message}`)), where).toEqual([]);
+    };
+    await page.goto('/');
+    await scan('login');
+    await logIn(page);
+    await visit(page, scan);
+  });
+}

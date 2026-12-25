@@ -6,3 +6,6 @@ dist/
 .env
 .claude/settings.local.json
 ripwinkle-spool/
+# browser tests
+test-results/
+playwright-report/

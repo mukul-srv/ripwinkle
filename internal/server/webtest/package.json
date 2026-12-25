@@ -1,0 +1,9 @@
+{
+  "name": "ripwinkle-webtest",
+  "private": true,
+  "description": "Browser tests of the dashboard; run them through the Go test in this folder",
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.66.1"
+  }
+}
