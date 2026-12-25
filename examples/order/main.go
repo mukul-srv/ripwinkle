@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	stepwell "github.com/mukul-srv/stepwell/sdk"
+	ripwinkle "github.com/mukul-srv/ripwinkle/sdk"
 )
 
 func main() {
@@ -24,10 +24,10 @@ func main() {
 
 // run works on the queue and places one order.
 func run(ctx context.Context, args []string) error {
-	if len(args) != 1 || os.Getenv("STEPWELL_DSN") == "" {
-		return errors.New("set STEPWELL_DSN and give the address")
+	if len(args) != 1 || os.Getenv("RIPWINKLE_DSN") == "" {
+		return errors.New("set RIPWINKLE_DSN and give the address")
 	}
-	db, err := pgxpool.New(ctx, os.Getenv("STEPWELL_DSN"))
+	db, err := pgxpool.New(ctx, os.Getenv("RIPWINKLE_DSN"))
 	if err != nil {
 		return err
 	}
@@ -35,9 +35,9 @@ func run(ctx context.Context, args []string) error {
 	if _, err := db.Exec(ctx, Schema); err != nil {
 		return err
 	}
-	client := stepwell.NewClient(cmp.Or(os.Getenv("STEPWELL_URL"), "http://127.0.0.1:7233"), os.Getenv("STEPWELL_TOKEN"))
-	worker := stepwell.NewWorker(client, stepwell.WorkerOptions{Development: true})
-	stepwell.Register(worker, "order", shop{db}.order)
+	client := ripwinkle.NewClient(cmp.Or(os.Getenv("RIPWINKLE_URL"), "http://127.0.0.1:7233"), os.Getenv("RIPWINKLE_TOKEN"))
+	worker := ripwinkle.NewWorker(client, ripwinkle.WorkerOptions{Development: true})
+	ripwinkle.Register(worker, "order", shop{db}.order)
 	working, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() { done <- worker.Run(working) }()
@@ -51,8 +51,8 @@ func run(ctx context.Context, args []string) error {
 	return nil
 }
 
-func place(ctx context.Context, client *stepwell.Client, o Order) (receipt Receipt, err error) {
-	run, err := client.Start(ctx, "order", o, stepwell.StartOptions{})
+func place(ctx context.Context, client *ripwinkle.Client, o Order) (receipt Receipt, err error) {
+	run, err := client.Start(ctx, "order", o, ripwinkle.StartOptions{})
 	if err != nil {
 		return receipt, err
 	}

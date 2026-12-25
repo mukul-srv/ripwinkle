@@ -14,7 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const channel = "stepwell:events"
+const channel = "ripwinkle:events"
 
 // Message says that a run changed. With a Queue, a run there may be claimable.
 type Message struct {

@@ -69,7 +69,7 @@ func startFar(t testing.TB, s *Store, parent Task, seq int, detached bool) *Run 
 
 func dones(t testing.TB, s *Store, id string) (out []childData) {
 	t.Helper()
-	evs, err := s.Events(ctx, id, 0)
+	evs, err := s.Events(ctx, id, 0, 0)
 	must(t, err)
 	for _, e := range evs {
 		if e.Type == "child_done" {
@@ -306,6 +306,16 @@ func TestScheduleMovesWithItsQueue(t *testing.T) {
 	list, err := s.ListSchedules(ctx)
 	must(t, err)
 	if len(list) != 1 || list[0].Queue != "far" {
+		t.Fatalf("schedules = %+v", list)
+	}
+	// its pause moves with it
+	sc.Paused = new(true)
+	must(t, s.SetSchedule(ctx, sc, next))
+	sc.Queue, sc.Paused = "default", nil
+	must(t, s.SetSchedule(ctx, sc, next))
+	list, err = s.ListSchedules(ctx)
+	must(t, err)
+	if len(list) != 1 || list[0].Queue != "default" || !*list[0].Paused {
 		t.Fatalf("schedules = %+v", list)
 	}
 	must(t, s.DeleteSchedule(ctx, "n"))

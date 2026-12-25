@@ -22,7 +22,7 @@ import (
 	"strings"
 )
 
-const sdk = "github.com/mukul-srv/stepwell/sdk"
+const sdk = "github.com/mukul-srv/ripwinkle/sdk"
 
 // Problem is one finding.
 type Problem struct {
@@ -51,7 +51,7 @@ var banned = []struct {
 }
 
 // Check loads the packages that match the patterns, without their tests, and
-// checks every function that has a *stepwell.Context parameter and what it
+// checks every function that has a *ripwinkle.Context parameter and what it
 // calls in these packages. A function with a context.Context parameter is taken
 // for a step.
 //

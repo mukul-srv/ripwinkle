@@ -26,7 +26,7 @@ import (
 // These tests kill real processes: this test binary, started again as the CLI
 // or as a worker.
 func TestMain(m *testing.M) {
-	switch os.Getenv("STEPWELL_TEST_ROLE") {
+	switch os.Getenv("RIPWINKLE_TEST_ROLE") {
 	case "cli":
 		main()
 		os.Exit(0)
@@ -85,7 +85,7 @@ func (p *process) kill() {
 func spawn(t *testing.T, role string, env []string, args ...string) *process {
 	t.Helper()
 	p := &process{Cmd: exec.Command(os.Args[0], args...)}
-	p.Env = append(append(os.Environ(), "STEPWELL_TEST_ROLE="+role), env...)
+	p.Env = append(append(os.Environ(), "RIPWINKLE_TEST_ROLE="+role), env...)
 	p.Stdout, p.Stderr = p, p
 	must(t, p.Start())
 	t.Cleanup(func() {
@@ -116,13 +116,13 @@ type world struct {
 func newWorld(t *testing.T, gatewayInServer bool) *world {
 	t.Helper()
 	ctx := context.Background()
-	dsn := os.Getenv("STEPWELL_TEST_DSN")
+	dsn := os.Getenv("RIPWINKLE_TEST_DSN")
 	if dsn == "" {
-		dsn = "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
+		dsn = "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle"
 	}
 	u, err := url.Parse(dsn)
 	must(t, err)
-	schema := fmt.Sprintf("stepwell_kill_%d", rand.Int64())
+	schema := fmt.Sprintf("ripwinkle_kill_%d", rand.Int64())
 	q := u.Query()
 	q.Set("search_path", schema)
 	q.Set("pool_max_conns", "8")
@@ -178,8 +178,8 @@ func (w *world) gatewayFlags() []string {
 }
 
 func (w *world) env(dsn string) []string {
-	return []string{"STEPWELL_DSN=" + dsn, "STEPWELL_REDIS=", "STEPWELL_ADMIN_TOKEN=", "STEPWELL_WORKER_TOKEN=",
-		"STEPWELL_READ_TOKEN=", "STEPWELL_HTTP_ALLOW=", "STEPWELL_HTTP_PRIVATE="}
+	return []string{"RIPWINKLE_DSN=" + dsn, "RIPWINKLE_REDIS=", "RIPWINKLE_ADMIN_TOKEN=", "RIPWINKLE_WORKER_TOKEN=",
+		"RIPWINKLE_READ_TOKEN=", "RIPWINKLE_HTTP_ALLOW=", "RIPWINKLE_HTTP_PRIVATE="}
 }
 
 func (w *world) gateway(dsn string) *process {
@@ -230,7 +230,7 @@ func post(api, path string, body any) (out obj, err error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Stepwell-Protocol", "1")
+	req.Header.Set("Ripwinkle-Protocol", "1")
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

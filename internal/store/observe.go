@@ -11,7 +11,7 @@ type Count struct {
 
 // the statuses are those of the index runs_counted
 const countsQuery = `SELECT queue, status, count(*) AS runs FROM runs
-	WHERE status IN ('queued','running','waiting','blocked','dead') GROUP BY 1, 2`
+	WHERE status IN ('queued','running','waiting','blocked','dead') AND dismissed_at IS NULL GROUP BY 1, 2`
 
 // Counts counts the runs of one shard that someone may still have to act on.
 func (s *Store) Counts(ctx context.Context) ([]*Count, error) {
@@ -52,5 +52,5 @@ func (s *Store) TraceEvents(ctx context.Context, runID string) ([]*Event, error)
 	}
 	return collect[Event](ctx, s.pool, `SELECT id, run_id, epoch, seq, type, name,
 		CASE WHEN type = 'run_claimed' THEN data END AS data, '' AS fp, created_at
-		FROM events WHERE run_id = $1 ORDER BY id`, runID)
+		FROM events WHERE run_id = $1 AND type <> 'run_dismissed' ORDER BY id`, runID) // it would stretch the last claim
 }

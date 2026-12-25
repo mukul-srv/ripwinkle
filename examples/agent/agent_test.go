@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/mukul-srv/stepwell/internal/enginetest"
+	"github.com/mukul-srv/ripwinkle/internal/enginetest"
 )
 
 const (
@@ -24,7 +24,7 @@ func TestAgent(t *testing.T) {
 	ledger := t.TempDir()
 	worker := func(url string) *exec.Cmd {
 		cmd := exec.Command(node, "main.ts", "worker")
-		cmd.Env = append(os.Environ(), "STEPWELL_URL="+url, "AGENT_LEDGER="+ledger, "AGENT_MODEL=")
+		cmd.Env = append(os.Environ(), "RIPWINKLE_URL="+url, "AGENT_LEDGER="+ledger, "AGENT_MODEL=")
 		return cmd
 	}
 	start := func(budget int, answer string) string {

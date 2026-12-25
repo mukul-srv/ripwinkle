@@ -125,7 +125,8 @@ func (s *Store) receive(ctx context.Context, row *outboxRow) (string, error) {
 	switch row.Kind {
 	case msgCreate:
 		// shortcut: a message that arrives again after Retention would start a
-		// pruned child again; keep received IDs if Retention gets that short
+		// pruned child again, which needs the sender's shard to be unreachable
+		// that long (at least 1 h); keep received IDs if that happens
 		return m.Child, s.tx(ctx, func(tx pgx.Tx) error {
 			if _, err := getRun(ctx, tx, m.Child, ""); !errors.Is(err, ErrNotFound) {
 				return err

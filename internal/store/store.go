@@ -121,7 +121,7 @@ type Run struct {
 	Workflow       string          `db:"workflow" json:"workflow"`
 	Queue          string          `db:"queue" json:"queue"`
 	Status         string          `db:"status" json:"status"`
-	Input          json.RawMessage `db:"input" json:"input"`
+	Input          json.RawMessage `db:"input" json:"input,omitempty"` // never empty, except in a summary
 	Output         json.RawMessage `db:"output" json:"output,omitempty"`
 	Error          json.RawMessage `db:"error" json:"error,omitempty"`
 	Priority       int             `db:"priority" json:"priority"`
@@ -151,15 +151,26 @@ type Run struct {
 	ClaimedAt      *time.Time      `db:"claimed_at" json:"-"`
 	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
 	FinishedAt     *time.Time      `db:"finished_at" json:"finished_at,omitempty"`
+	WaitingFor     []string        `db:"waiting_for" json:"waiting_for,omitempty"` // signal names
+	DismissedAt    *time.Time      `db:"dismissed_at" json:"dismissed_at,omitempty"`
+	ErrorPreview   *string         `db:"error_preview" json:"error_preview,omitempty"` // summaries only
 }
 
-const runCols = `id, num, workflow, queue, status, input, output, error, priority,
+const (
+	runCols = `input, output, error, key_input, NULL::text AS error_preview, ` + restCols
+	// summaryCols leaves the payloads out. error_preview cuts the stored text:
+	// ->> fails on \u0000.
+	summaryCols = `NULL::json AS input, NULL::json AS output, NULL::json AS error, NULL::json AS key_input,
+		left(error::text, 300) AS error_preview, ` + restCols
+)
+
+const restCols = `id, num, workflow, queue, status, priority,
 	CASE WHEN isfinite(run_at) THEN run_at END AS run_at,
 	epoch, lease_until, worker_id, crashes, max_crashes, deadline_at, cancel_reason, unwind_at, failed_seqs, next_seq,
 	wake_pending, history_len, history_bytes, events_pruned,
 	(history_len >= 8000 OR history_bytes >= 53687091) AS near_limit, -- 80% of the limits
 	idempotency_key, concurrency_key, parent_id, parent_seq,
-	detached, first_id, key_input, claimed_at, created_at, finished_at`
+	detached, first_id, claimed_at, created_at, finished_at, waiting_for, dismissed_at`
 
 func getRun(ctx context.Context, q querier, id, suffix string) (*Run, error) {
 	runs, err := collect[Run](ctx, q, `SELECT `+runCols+` FROM runs WHERE id = $1 `+suffix, id)

@@ -16,6 +16,8 @@ func TestMigrateIsSafeConcurrently(t *testing.T) {
 	sql(t, s, `DROP TABLE runs, events, queues, signals, schedules, workers, schema_version, reaper, http_calls, shard, outbox CASCADE`)
 	sql(t, s, `DROP FUNCTION new_run_id`)
 	sql(t, s, `DROP FUNCTION runs_sort_at`)
+	sql(t, s, `DROP FUNCTION runs_waiting_for`)
+	sql(t, s, `DROP FUNCTION runs_dismissed_at`)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -468,9 +470,9 @@ func TestRetryAndFork(t *testing.T) {
 	equal(t, status(t, s, id, StatusQueued).Crashes, 0)
 	equal(t, history(t, s, id), want)
 
-	all, err := s.Events(ctx, id, 0)
+	all, err := s.Events(ctx, id, 0, 0)
 	must(t, err)
-	rest, err := s.Events(ctx, id, all[0].ID)
+	rest, err := s.Events(ctx, id, all[0].ID, 0)
 	must(t, err)
 	equal(t, len(rest), len(all)-1)
 

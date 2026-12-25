@@ -7,8 +7,8 @@
  * ended), `signal_timeout`, and `outcome_unknown` (an effect may or may not have
  * happened).
  */
-export class StepwellError extends Error {
-  override name = "StepwellError";
+export class RipwinkleError extends Error {
+  override name = "RipwinkleError";
   readonly code: string;
   /** The name of the command that failed, if any. */
   readonly step: string | undefined;
@@ -59,7 +59,7 @@ export class ContinueAsNew extends Error {
   }
 }
 
-export const cancelled = () => new StepwellError("cancelled", "the run is cancelled");
+export const cancelled = () => new RipwinkleError("cancelled", "the run is cancelled");
 
 export const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
 
@@ -76,8 +76,8 @@ export function find<T extends Error>(e: unknown, type: new (...a: any[]) => T):
   return parts(e).find((p) => p instanceof type) as T | undefined;
 }
 
-/** The code of a StepwellError, also if another error has it as its cause. */
-export const codeOf = (e: unknown): string | undefined => find(e, StepwellError)?.code;
+/** The code of a RipwinkleError, also if another error has it as its cause. */
+export const codeOf = (e: unknown): string | undefined => find(e, RipwinkleError)?.code;
 
 export interface Failure {
   code: string;

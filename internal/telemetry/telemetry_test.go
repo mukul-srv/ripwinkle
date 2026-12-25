@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 func TestMetricsText(t *testing.T) {

@@ -33,7 +33,8 @@ func requestCancel(ctx context.Context, tx pgx.Tx, r *Run, reason string, byPare
 	if r.CancelReason != nil || r.UnwindAt != nil {
 		return nil // already on its way
 	}
-	if _, err := tx.Exec(ctx, `UPDATE runs SET cancel_reason = $2,
+	// a waiting run is woken to unwind, so no signal wait of it will complete
+	if _, err := tx.Exec(ctx, `UPDATE runs SET cancel_reason = $2, waiting_for = NULL,
 		run_at = CASE WHEN status IN ('queued','waiting') THEN least(run_at, clock_timestamp()) ELSE run_at END
 		WHERE id = $1`, r.ID, reason); err != nil {
 		return err

@@ -1,4 +1,4 @@
-module github.com/mukul-srv/stepwell
+module github.com/mukul-srv/ripwinkle
 
 go 1.27
 

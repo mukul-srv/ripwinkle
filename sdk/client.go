@@ -1,4 +1,4 @@
-// Package stepwell is the Go SDK: a client that starts and controls runs, and
+// Package ripwinkle is the Go SDK: a client that starts and controls runs, and
 // a worker that executes workflow functions.
 //
 // A workflow function is run again from the top after every wait or crash.
@@ -8,9 +8,9 @@
 // Context.Now and Context.UUID. Deferred calls run at every wait too. Before a
 // run ends, the function runs once more in memory, to check that it does.
 //
-// "stepwell vet" finds many mistakes in the source, Torture crashes a workflow
+// "ripwinkle vet" finds many mistakes in the source, Torture crashes a workflow
 // at every point in a test, and Replay checks new code against old runs.
-package stepwell
+package ripwinkle
 
 import (
 	"bytes"
@@ -25,7 +25,7 @@ import (
 	"uuid"
 )
 
-// Client talks to a Stepwell server.
+// Client talks to a Ripwinkle server.
 type Client struct {
 	URL   string
 	Token string
@@ -74,7 +74,7 @@ func (c *Client) once(ctx context.Context, timeout time.Duration, method, path s
 	if err != nil {
 		return false, err
 	}
-	req.Header.Set("Stepwell-Protocol", "1")
+	req.Header.Set("Ripwinkle-Protocol", "1")
 	req.Header.Set("Content-Type", "application/json")
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
@@ -116,6 +116,8 @@ type Run struct {
 	ParentID     string          `json:"parent_id"`
 	CreatedAt    time.Time       `json:"created_at"`
 	FinishedAt   *time.Time      `json:"finished_at"`
+	DismissedAt  *time.Time      `json:"dismissed_at"`
+	ErrorPreview string          `json:"error_preview"` // in a summary, in place of Input, Output and Error
 }
 
 // StartOptions of a run. The zero value is fine.

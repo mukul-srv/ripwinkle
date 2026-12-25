@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -62,6 +63,29 @@ const claimable = `queue = $1 AND status IN ('queued','waiting') AND workflow = 
 	AND NOT (cancel_reason IS NOT NULL AND unwind_at IS NULL -- the unwind waits for calls on the wire
 		AND EXISTS (SELECT 1 FROM http_calls c WHERE c.run_id = runs.id AND c.state = 'sending'))`
 
+// SeeWorker records that a worker asks for work. One that waits in a long poll
+// behind others of its kind gets no Claim of its own.
+func (s *Store) SeeWorker(ctx context.Context, p ClaimParams) error {
+	if p.Queue == "" {
+		p.Queue = defaultQueue
+	}
+	if tooLong(p.WorkerID, p.Queue) {
+		return fmt.Errorf("%w: claim", ErrInvalid)
+	}
+	s, err := s.place(ctx, p.Queue)
+	if err != nil {
+		return err
+	}
+	return s.seeWorker(ctx, p)
+}
+
+func (s *Store) seeWorker(ctx context.Context, p ClaimParams) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO workers (id, queue, workflows) VALUES ($1, $2, $3)
+		ON CONFLICT (id) DO UPDATE SET queue = $2, workflows = $3, last_seen_at = now()`,
+		p.WorkerID, p.Queue, p.Workflows)
+	return err
+}
+
 // Claim leases up to p.Max runs to a worker, raising each run's epoch.
 func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err error) {
 	if p.Queue == "" {
@@ -73,9 +97,7 @@ func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err err
 	if s, err = s.place(ctx, p.Queue); err != nil {
 		return nil, err
 	}
-	if _, err := s.pool.Exec(ctx, `INSERT INTO workers (id, queue, workflows) VALUES ($1, $2, $3)
-		ON CONFLICT (id) DO UPDATE SET queue = $2, workflows = $3, last_seen_at = now()`,
-		p.WorkerID, p.Queue, p.Workflows); err != nil {
+	if err := s.seeWorker(ctx, p); err != nil {
 		return nil, err
 	}
 	err = s.tx(ctx, func(tx pgx.Tx) (err error) {
@@ -721,6 +743,7 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 func (s *Store) Suspend(ctx context.Context, runID string, epoch int64, wakeAt *time.Time) error {
 	return s.leased(ctx, runID, epoch, true, func(tx pgx.Tx, r *Run) error {
 		ready := r.WakePending
+		var waitingFor []string // signal names not sent yet; nil is NULL
 		if r.CancelReason != nil && r.UnwindAt == nil {
 			if empty, err := noHistory(ctx, tx, r); err != nil || empty {
 				if err != nil {
@@ -728,9 +751,8 @@ func (s *Store) Suspend(ctx context.Context, runID string, epoch int64, wakeAt *
 				}
 				return endRequested(ctx, tx, r)
 			}
-			ready = true
-		}
-		if !ready {
+			ready = true // to unwind: no wait will complete
+		} else {
 			waits, err := openWaits(ctx, tx, r)
 			if err != nil {
 				return err
@@ -739,18 +761,21 @@ func (s *Store) Suspend(ctx context.Context, runID string, epoch int64, wakeAt *
 				if w.kind != "signal" {
 					continue
 				}
+				var sent bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM signals
-					WHERE run_id = $1 AND name = $2 AND consumed_at IS NULL)`, r.ID, w.name).Scan(&ready); err != nil {
+					WHERE run_id = $1 AND name = $2 AND consumed_at IS NULL)`, r.ID, w.name).Scan(&sent); err != nil {
 					return err
 				}
-				if ready {
-					break
+				if sent {
+					ready = true
+				} else if !slices.Contains(waitingFor, w.name) {
+					waitingFor = append(waitingFor, w.name)
 				}
 			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE runs SET status = 'waiting', lease_until = NULL, wake_pending = false,
-			run_at = CASE WHEN $2 THEN clock_timestamp() ELSE coalesce($3, 'infinity'::timestamptz) END
-			WHERE id = $1`, r.ID, ready, wakeAt)
+			run_at = CASE WHEN $2 THEN clock_timestamp() ELSE coalesce($3, 'infinity'::timestamptz) END,
+			waiting_for = $4 WHERE id = $1`, r.ID, ready, wakeAt, waitingFor)
 		return err
 	})
 }

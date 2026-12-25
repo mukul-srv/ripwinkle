@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,13 +22,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/telemetry"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/telemetry"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 var (
-	dsn      = "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
+	dsn      = "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle"
 	redisUp  = "redis://127.0.0.1:56379"
 	schemas  atomic.Int64
 	slots    = make(chan struct{}, 4) // of open stores: the server limits connections
@@ -33,10 +36,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	if v := os.Getenv("STEPWELL_TEST_DSN"); v != "" {
+	if v := os.Getenv("RIPWINKLE_TEST_DSN"); v != "" {
 		dsn = v
 	}
-	if v := os.Getenv("STEPWELL_TEST_REDIS"); v != "" {
+	if v := os.Getenv("RIPWINKLE_TEST_REDIS"); v != "" {
 		redisUp = v
 	}
 	opts, err := redis.ParseURL(redisUp)
@@ -74,7 +77,7 @@ func newStore(t *testing.T) *store.Store {
 	ctx := context.Background()
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
-	schema := fmt.Sprintf("stepwell_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
+	schema := fmt.Sprintf("ripwinkle_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
 	cfg.MaxConns = 10
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["synchronous_commit"] = "off" // speed only
@@ -148,7 +151,7 @@ func (a api) send(method, path string, body any, header map[string]string) respo
 	}
 	req, err := http.NewRequest(method, a.url+path, bytes.NewReader(raw))
 	must(a.t, err)
-	req.Header.Set("Stepwell-Protocol", "1")
+	req.Header.Set("Ripwinkle-Protocol", "1")
 	req.Header.Set("Content-Type", "application/json")
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
@@ -465,7 +468,7 @@ func TestStream(t *testing.T) {
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, "GET", other.url+"/v1/stream", nil)
 		must(t, err)
-		req.Header.Set("Stepwell-Protocol", "1")
+		req.Header.Set("Ripwinkle-Protocol", "1")
 		res, err := http.DefaultClient.Do(req)
 		must(t, err)
 		defer res.Body.Close()
@@ -488,7 +491,7 @@ func TestAuth(t *testing.T) {
 	for want, header := range map[int]map[string]string{
 		403: {"Host": "evil.example:7233"},
 		415: {"Content-Type": "text/plain"},
-		400: {"Stepwell-Protocol": "2"},
+		400: {"Ripwinkle-Protocol": "2"},
 		201: {"Host": "localhost:7233"},
 	} {
 		if res := open.send("POST", "/v1/runs", obj{"workflow": "wf"}, header); res.status != want {
@@ -560,4 +563,143 @@ func TestTracesKeepTheirPlace(t *testing.T) {
 	if n := got.Load(); n != store.EndedBatch+2 {
 		t.Fatalf("%d requests, want %d", n, store.EndedBatch+2)
 	}
+}
+
+func TestDismiss(t *testing.T) {
+	a := start(t, newStore(t), redisOff, Tokens{})
+	a.fails(404, "not_found", "POST", "/v1/runs/00000000-0000-0000-0000-000000000000/dismiss", nil)
+	id := a.create(obj{"workflow": "wf"})
+	a.fails(409, "invalid_state", "POST", "/v1/runs/"+id+"/dismiss", nil)
+	a.worker(a.claimOne("wf"), "finish", obj{"status": "dead"})
+	if run := a.do(200, "POST", "/v1/runs/"+id+"/dismiss", nil); run["status"] != "dead" || run["dismissed_at"] == nil {
+		t.Fatal(run)
+	}
+	if run := a.do(200, "POST", "/v1/runs/"+id+"/retry", nil); run["dismissed_at"] != nil {
+		t.Fatal(run)
+	}
+}
+
+func TestPausedScheduleStaysPausedAcrossRestart(t *testing.T) {
+	st := newStore(t)
+	sc := obj{"cron": "@every 1s", "workflow": "wf", "overlap": "allow"}
+	paused := func(a api, want bool) {
+		t.Helper()
+		if list := a.do(200, "GET", "/v1/schedules", nil)["schedules"].([]any); list[0].(obj)["paused"] != want {
+			t.Fatal(list)
+		}
+	}
+	t.Run("first server", func(t *testing.T) {
+		a := start(t, st, redisOff, Tokens{})
+		sc["paused"] = true
+		a.do(200, "PUT", "/v1/schedules/n", sc)
+		paused(a, true)
+	})
+	a := start(t, st, redisOff, Tokens{})
+	delete(sc, "paused")
+	a.do(200, "PUT", "/v1/schedules/n", sc)
+	paused(a, true)
+	time.Sleep(2500 * time.Millisecond) // two times of the schedule
+	if runs := a.do(200, "GET", "/v1/runs", nil)["runs"].([]any); len(runs) != 0 {
+		t.Fatal("a paused schedule fired", runs)
+	}
+	sc["paused"] = false
+	a.do(200, "PUT", "/v1/schedules/n", sc)
+	paused(a, false)
+	eventually(t, "the resumed schedule fires", func() bool {
+		return len(a.do(200, "GET", "/v1/runs", nil)["runs"].([]any)) > 0
+	})
+}
+
+func TestAdminWritesAreLogged(t *testing.T) {
+	bus, err := wake.New(redisOff)
+	must(t, err)
+	var log bytes.Buffer
+	tokens := Tokens{Admin: "SECRET-A", Worker: "SECRET-W", Read: "SECRET-R"}
+	web := httptest.NewServer(New(newStore(t), bus, tokens, slog.New(slog.NewJSONHandler(&log, nil))).Handler())
+	as := func(token string) api { return api{t: t, url: web.URL, token: token} }
+
+	// neither a read nor the start of a run is an admin write
+	id := as(tokens.Admin).create(obj{"workflow": "wf"})
+	as(tokens.Read).do(200, "GET", "/v1/queues", nil)
+
+	as(tokens.Admin).do(200, "POST", "/v1/runs/"+id+"/signals", obj{"name": "go", "payload": "SECRET-P"})
+	as(tokens.Read).do(403, "POST", "/v1/runs/"+id+"/cancel", nil)
+	as("SECRET-nope").do(401, "DELETE", "/v1/schedules/nightly", nil)
+	as(tokens.Admin).do(400, "PUT", "/v1/queues/q", `{"SECRET-B`)
+	web.Close() // waits for the handlers
+
+	if strings.Contains(log.String(), "SECRET") {
+		t.Fatal("a token or a body is in the log", log.String())
+	}
+	var got []string
+	for line := range strings.Lines(log.String()) {
+		var l obj
+		must(t, json.Unmarshal([]byte(line), &l))
+		if l["msg"] != "admin write" || l["remote"] == "" {
+			t.Fatal(line)
+		}
+		got = append(got, fmt.Sprint(l["route"], " ", l["target"], " ", l["status"]))
+	}
+	want := []string{
+		"POST /v1/runs/{id}/signals " + id + " 200",
+		"POST /v1/runs/{id}/cancel " + id + " 403",
+		"DELETE /v1/schedules/{name} nightly 401",
+		"PUT /v1/queues/{name} q 400",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("log = %q, want %q", got, want)
+	}
+}
+
+func TestQueueGaugesAndSampleAlerts(t *testing.T) {
+	a := start(t, newStore(t), redisOff, Tokens{})
+	metrics := func() string {
+		t.Helper()
+		res, err := http.Get(a.url + "/metrics")
+		must(t, err)
+		defer res.Body.Close()
+		text, err := io.ReadAll(res.Body)
+		must(t, err)
+		return string(text)
+	}
+	gauge := func(name, queue string) float64 {
+		t.Helper()
+		_, rest, ok := strings.Cut(metrics(), "\n"+name+`{queue="`+queue+`"} `)
+		if !ok {
+			t.Fatalf("no %s of %s in %s", name, queue, metrics())
+		}
+		value, _, _ := strings.Cut(rest, "\n")
+		n, err := strconv.ParseFloat(value, 64)
+		must(t, err)
+		return n
+	}
+	check := func(queue string, workers float64, waiting bool) {
+		t.Helper()
+		if w, s := gauge("ripwinkle_workers", queue), gauge("ripwinkle_oldest_due_seconds", queue); w != workers || (s > 0) != waiting {
+			t.Fatalf("%s: %v workers, oldest due %v s", queue, w, s)
+		}
+	}
+
+	a.create(obj{"workflow": "wf"})
+	time.Sleep(20 * time.Millisecond)
+	check("default", 0, true)
+	a.claim("idle", "wf", 0) // a worker on a queue without runs
+	check("idle", 1, false)
+
+	// every metric that the sample alerts use exists
+	alerts, err := os.ReadFile("../../examples/prometheus-alerts.yml")
+	must(t, err)
+	names := regexp.MustCompile(`ripwinkle_[a-z_]+`).FindAllString(string(alerts), -1)
+	if len(names) == 0 {
+		t.Fatal("no metric in the alerts")
+	}
+	text := metrics()
+	for _, name := range names {
+		if !strings.Contains(text, "\n"+name+"{") {
+			t.Error("no metric", name)
+		}
+	}
+
+	a.claimOne("wf")
+	check("default", 1, false)
 }

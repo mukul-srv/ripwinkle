@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 )
 
 var (
-	errLeaseLost = errors.New("stepwell: the lease is lost")
-	errStopping  = errors.New("stepwell: the worker is stopping")
+	errLeaseLost = errors.New("ripwinkle: the lease is lost")
+	errStopping  = errors.New("ripwinkle: the worker is stopping")
 	errExited    = errors.New("the function ended its goroutine")
 )
 
@@ -319,7 +319,7 @@ func fingerprint(kind, name string, input json.RawMessage) string {
 // functions of the workflow can get here.
 func (c *Context) enter() {
 	if c.inStep {
-		panic("stepwell: a workflow command was used inside a step")
+		panic("ripwinkle: a workflow command was used inside a step")
 	}
 	if c.ended {
 		runtime.Goexit()

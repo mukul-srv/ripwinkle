@@ -1,4 +1,4 @@
-import { permanent, StepwellError } from "../../sdk-ts/src/index.ts";
+import { permanent, RipwinkleError } from "../../sdk-ts/src/index.ts";
 
 export interface Message {
   role: "user" | "assistant";
@@ -43,7 +43,7 @@ export const claude = (model: string, apiKey: string): Model => async (request, 
   });
   const body: any = await res.json().catch(() => undefined);
   if (res.ok && body) return { content: body.content, stop_reason: body.stop_reason, usage: body.usage };
-  const error = new StepwellError("model", `status ${res.status}: ${body?.error?.message ?? "no message"}`);
+  const error = new RipwinkleError("model", `status ${res.status}: ${body?.error?.message ?? "no message"}`);
   const final = res.headers.get("x-should-retry") === "false" || (res.status >= 400 && res.status < 500 && ![408, 409, 429].includes(res.status));
   throw final ? permanent(error) : error;
 };

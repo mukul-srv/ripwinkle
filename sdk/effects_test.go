@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"context"
@@ -156,7 +156,7 @@ func TestReorderedTxStepAfterCrash(t *testing.T) {
 	id := w.start("wf", "")
 	eventually(t, "the first effect", func() bool {
 		var n int
-		must(t, w.pool.QueryRow(ctx, "SELECT count(*) FROM stepwell_effects").Scan(&n))
+		must(t, w.pool.QueryRow(ctx, "SELECT count(*) FROM ripwinkle_effects").Scan(&n))
 		return n == 1
 	})
 	equal(t, "events", w.events(id), []string{"0 step_intent"})

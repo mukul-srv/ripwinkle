@@ -22,8 +22,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 var ctx = context.Background()
@@ -105,13 +105,13 @@ var schemas atomic.Int64
 
 func newBench(t *testing.T, target *httptest.Server) *bench {
 	t.Helper()
-	dsn := "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
-	if v := os.Getenv("STEPWELL_TEST_DSN"); v != "" {
+	dsn := "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle"
+	if v := os.Getenv("RIPWINKLE_TEST_DSN"); v != "" {
 		dsn = v
 	}
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
-	schema := fmt.Sprintf("stepwell_gw_%d_%d", time.Now().UnixNano(), schemas.Add(1))
+	schema := fmt.Sprintf("ripwinkle_gw_%d_%d", time.Now().UnixNano(), schemas.Add(1))
 	cfg.MaxConns = 6
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -202,7 +202,7 @@ func (b *bench) want(r result, outcome, code string) {
 }
 
 func TestCall(t *testing.T) {
-	t.Setenv("STEPWELL_SECRET_TOKEN", "s3cr3t/&+ value")
+	t.Setenv("RIPWINKLE_SECRET_TOKEN", "s3cr3t/&+ value")
 	var b *bench
 	var hits, second atomic.Int64
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { second.Add(1) }))
@@ -378,8 +378,8 @@ func TestLateWriteIsRefused(t *testing.T) {
 }
 
 func TestSecretsAreBoundToHosts(t *testing.T) {
-	t.Setenv("STEPWELL_SECRET_TOKEN", "hunter2")
-	t.Setenv("STEPWELL_SECRET_OTHER", "hunter3")
+	t.Setenv("RIPWINKLE_SECRET_TOKEN", "hunter2")
+	t.Setenv("RIPWINKLE_SECRET_OTHER", "hunter3")
 	c, err := ParseConfig("a.test,b.test", "", "TOKEN=a.test,TOKEN=*.a.test", "")
 	must(t, err)
 	for request, want := range map[string]string{
@@ -443,19 +443,19 @@ func TestSecretWithControlCharacterIsFinal(t *testing.T) {
 	must(t, err)
 	call := &store.Call{Request: []byte(`{"method":"GET","url":"https://a.test","headers":{"X":"{{secret:TOKEN}}"}}`)}
 	for _, bad := range []string{"a\nb", "a\x01", "a\x7f"} {
-		t.Setenv("STEPWELL_SECRET_TOKEN", bad)
+		t.Setenv("RIPWINKLE_SECRET_TOKEN", bad)
 		if _, o := c.prepare(call); o == nil || o.Error.Code != codeInvalid || !o.Final {
 			t.Errorf("%q: got %+v, want a final %s", bad, o, codeInvalid)
 		}
 	}
-	t.Setenv("STEPWELL_SECRET_TOKEN", "a\tb é")
+	t.Setenv("RIPWINKLE_SECRET_TOKEN", "a\tb é")
 	if _, o := c.prepare(call); o != nil {
 		t.Errorf("got %+v", o.Error)
 	}
 }
 
 func TestEscapedSecretIsRedacted(t *testing.T) {
-	t.Setenv("STEPWELL_SECRET_TOKEN", `s3/&+ "v`)
+	t.Setenv("RIPWINKLE_SECRET_TOKEN", `s3/&+ "v`)
 	c, err := ParseConfig("a.test", "", "TOKEN=a.test", "")
 	must(t, err)
 	for _, request := range []string{

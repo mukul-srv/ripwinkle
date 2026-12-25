@@ -5,4 +5,7 @@ dist/
 *.log
 .env
 .claude/settings.local.json
-stepwell-spool/
+ripwinkle-spool/
+# browser tests
+test-results/
+playwright-report/

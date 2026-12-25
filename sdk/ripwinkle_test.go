@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"bytes"
@@ -23,14 +23,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mukul-srv/stepwell/internal/enginetest"
-	"github.com/mukul-srv/stepwell/internal/gateway"
+	"github.com/mukul-srv/ripwinkle/internal/enginetest"
+	"github.com/mukul-srv/ripwinkle/internal/gateway"
 )
 
 // These tests use a real server and Postgres. Some kill a real worker process:
 // this test binary, started again.
 func TestMain(m *testing.M) {
-	if os.Getenv("STEPWELL_TEST_ROLE") == "worker" {
+	if os.Getenv("RIPWINKLE_TEST_ROLE") == "worker" {
 		pool, err := pgxpool.New(context.Background(), os.Args[2])
 		if err == nil {
 			w := NewWorker(NewClient(os.Args[1], ""), WorkerOptions{})
@@ -268,7 +268,7 @@ func (p *process) kill() {
 func (w *world) spawn() *process {
 	w.t.Helper()
 	p := &process{Cmd: exec.Command(os.Args[0], w.URL, w.dsn)}
-	p.Env = append(os.Environ(), "STEPWELL_TEST_ROLE=worker")
+	p.Env = append(os.Environ(), "RIPWINKLE_TEST_ROLE=worker")
 	p.Stdout, p.Stderr = &p.out, &p.out
 	must(w.t, p.Start())
 	w.t.Cleanup(func() {
@@ -458,6 +458,18 @@ func TestTxStep(t *testing.T) {
 	equal(t, "output", out, 14)
 	must(t, w.pool.QueryRow(ctx, "SELECT count(*) FROM calls").Scan(&rows))
 	equal(t, "effects", rows, 2)
+}
+
+func TestEffectsSchemaKeepsTheOldTable(t *testing.T) {
+	w := newWorld(t, nil)
+	w.sql("DROP TABLE ripwinkle_effects")
+	w.sql("CREATE TABLE stepwell_effects (key text PRIMARY KEY, result json, created_at timestamptz NOT NULL DEFAULT now())")
+	w.sql("INSERT INTO stepwell_effects (key, result) VALUES ('done', '1')")
+	w.sql(EffectsSchema)
+	w.sql(EffectsSchema) // and again, as every start does
+	var rows int
+	must(t, w.pool.QueryRow(ctx, "SELECT count(*) FROM ripwinkle_effects WHERE key = 'done'").Scan(&rows))
+	equal(t, "kept keys", rows, 1)
 }
 
 // everything uses each kind of command that needs no gateway.

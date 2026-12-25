@@ -27,8 +27,8 @@ jobs:
           echo "$files"
           test -z "$files"
       - run: go vet ./...
-      - name: stepwell vet
-        run: go run ./cmd/stepwell vet ./...
+      - name: ripwinkle vet
+        run: go run ./cmd/ripwinkle vet ./...
       - name: TypeScript SDK
         working-directory: sdk-ts
         run: |
@@ -38,6 +38,29 @@ jobs:
           npm test
       - run: go test -race ./...
       - name: chaos
-        run: go run ./cmd/stepwell chaos -runs 1000 -shards 2
+        run: go run ./cmd/ripwinkle chaos -runs 1000 -shards 2
       - name: server image
         run: docker compose --profile server up -d --build --wait
+
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Postgres
+        run: docker compose up -d --wait postgres
+      - name: Playwright
+        working-directory: internal/server/webtest
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps chromium firefox webkit
+      - name: dashboard in browsers
+        run: go test -count=1 -v -timeout 25m ./internal/server/webtest
+        env:
+          RIPWINKLE_BROWSERS: chromium,firefox,webkit

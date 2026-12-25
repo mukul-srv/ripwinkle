@@ -13,10 +13,27 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
-	"github.com/mukul-srv/stepwell/internal/enginetest"
-	"github.com/mukul-srv/stepwell/internal/gateway"
+	"github.com/mukul-srv/ripwinkle/internal/enginetest"
+	"github.com/mukul-srv/ripwinkle/internal/gateway"
 )
+
+func TestClient(t *testing.T) {
+	t.Parallel()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("needs node")
+	}
+	e := enginetest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "test/client.ts")
+	cmd.Env = append(os.Environ(), "RIPWINKLE_URL="+e.URL)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
 
 // Whatever call the worker process dies at, a trip has all its effects or none.
 func TestKill(t *testing.T) {
@@ -61,7 +78,7 @@ func TestKill(t *testing.T) {
 			effects := t.TempDir()
 			worker := func(url string) *exec.Cmd {
 				cmd := exec.Command(node, "test/worker.ts")
-				cmd.Env = append(os.Environ(), "STEPWELL_URL="+url, "TARGET_URL="+target.URL, "EFFECTS="+effects)
+				cmd.Env = append(os.Environ(), "RIPWINKLE_URL="+url, "TARGET_URL="+target.URL, "EFFECTS="+effects)
 				return cmd
 			}
 			calls := e.KillEverywhere(t, worker, func() string { return e.Start(t, "trip", test.input) }, func(run enginetest.Ended) {

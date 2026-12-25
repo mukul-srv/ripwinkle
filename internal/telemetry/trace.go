@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 // Span is a span in the JSON form of OTLP.
@@ -81,7 +81,7 @@ func Spans(run *store.Run, events []*store.Event) []Span {
 		return s
 	}
 	out := []Span{span(root, "", "run "+run.Workflow, run.CreatedAt, end, run.Status == store.StatusDead,
-		"stepwell.run_id", run.ID, "stepwell.queue", run.Queue, "stepwell.status", run.Status)}
+		"ripwinkle.run_id", run.ID, "ripwinkle.queue", run.Queue, "ripwinkle.status", run.Status)}
 
 	type claim struct {
 		from, to time.Time
@@ -108,7 +108,7 @@ func Spans(run *store.Run, events []*store.Event) []Span {
 	for _, epoch := range epochs {
 		c := claims[epoch]
 		out = append(out, span(id(8, run.ID, strconv.FormatInt(epoch, 10)), root, "claim", c.from, c.to, c.crashed,
-			"stepwell.worker_id", c.worker, "stepwell.epoch", strconv.FormatInt(epoch, 10)))
+			"ripwinkle.worker_id", c.worker, "ripwinkle.epoch", strconv.FormatInt(epoch, 10)))
 	}
 
 	started := map[int]time.Time{}
@@ -133,7 +133,7 @@ func Spans(run *store.Run, events []*store.Event) []Span {
 			}
 			out = append(out, span(id(8, run.ID, "event", strconv.FormatInt(e.ID, 10)), parent, e.Name, from, e.CreatedAt,
 				e.Type == "step_failed" || e.Type == "step_attempt_failed",
-				"stepwell.seq", strconv.Itoa(*e.Seq), "stepwell.event", e.Type))
+				"ripwinkle.seq", strconv.Itoa(*e.Seq), "ripwinkle.event", e.Type))
 		}
 	}
 	return out
@@ -160,8 +160,8 @@ var ErrRejected = errors.New("collector rejected the spans")
 // Export sends the spans in one request.
 func (x *Exporter) Export(ctx context.Context, spans []Span) error {
 	body, err := json.Marshal(map[string]any{"resourceSpans": []any{map[string]any{
-		"resource":   map[string]any{"attributes": attributes("service.name", "stepwell")},
-		"scopeSpans": []any{map[string]any{"scope": map[string]string{"name": "stepwell"}, "spans": spans}},
+		"resource":   map[string]any{"attributes": attributes("service.name", "ripwinkle")},
+		"scopeSpans": []any{map[string]any{"scope": map[string]string{"name": "ripwinkle"}, "spans": spans}},
 	}}})
 	if err != nil {
 		return err

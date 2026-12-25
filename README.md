@@ -1,4 +1,4 @@
-# Stepwell
+# Ripwinkle
 
 A durable workflow engine. A workflow is an ordinary Go or TypeScript function made of named steps. Kill a worker at any point and another one continues the run from the last recorded step.
 
@@ -13,27 +13,27 @@ A durable workflow engine. A workflow is an ordinary Go or TypeScript function m
 You need Docker and Go 1.27.
 
 ```sh
-git clone https://github.com/mukul-srv/stepwell
-cd stepwell
+git clone https://github.com/mukul-srv/ripwinkle
+cd ripwinkle
 docker compose --profile server up -d --build --wait
 ```
 
-This starts Postgres, Redis and the server. The dashboard is at http://127.0.0.1:7233; its token is `stepwell-dev`.
+This starts Postgres, Redis and the server. The dashboard is at http://127.0.0.1:7233; its token is `ripwinkle-dev`.
 
 Now run the example order saga, which reserves stock, charges a card and ships:
 
 ```sh
-export STEPWELL_TOKEN=stepwell-dev
-export STEPWELL_DSN=postgres://stepwell:stepwell@127.0.0.1:55432/stepwell
+export RIPWINKLE_TOKEN=ripwinkle-dev
+export RIPWINKLE_DSN=postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle
 go run ./examples/order "1 Main St"   # 2 lamp for 2500 cents
 go run ./examples/order ""            # fails to ship: the card is refunded, the stock returned
 ```
 
-Here `STEPWELL_DSN` is the database of the example shop, for its own tables. Workers reach the engine over HTTP only. Both runs are on the dashboard, step by step.
+Here `RIPWINKLE_DSN` is the database of the example shop, for its own tables. Workers reach the engine over HTTP only. Both runs are on the dashboard, step by step.
 
-The default token and passwords are for your own machine. The ports listen on `127.0.0.1` only; set `STEPWELL_ADMIN_TOKEN` and your own database password before anything else can reach them.
+The default token and passwords are for your own machine. The ports listen on `127.0.0.1` only; set `RIPWINKLE_ADMIN_TOKEN` and your own database password before anything else can reach them.
 
-To run the server without its container: `go run ./cmd/stepwell serve -dsn "$STEPWELL_DSN"`. Without tokens it listens on loopback only.
+To run the server without its container: `go run ./cmd/ripwinkle serve -dsn "$RIPWINKLE_DSN"`. Without tokens it listens on loopback only.
 
 `docker compose --profile server down -v` removes everything.
 
@@ -49,12 +49,12 @@ import (
 	"os"
 	"time"
 
-	stepwell "github.com/mukul-srv/stepwell/sdk"
+	ripwinkle "github.com/mukul-srv/ripwinkle/sdk"
 )
 
-func greet(c *stepwell.Context, name string) (string, error) {
-	greeting, err := stepwell.Step(c, "compose", name, func(ctx context.Context, name string) (string, error) {
-		// pass stepwell.Key(ctx) to any API that accepts an idempotency key
+func greet(c *ripwinkle.Context, name string) (string, error) {
+	greeting, err := ripwinkle.Step(c, "compose", name, func(ctx context.Context, name string) (string, error) {
+		// pass ripwinkle.Key(ctx) to any API that accepts an idempotency key
 		return "Hello, " + name, nil
 	})
 	if err != nil {
@@ -69,13 +69,13 @@ func greet(c *stepwell.Context, name string) (string, error) {
 
 func main() {
 	ctx := context.Background()
-	client := stepwell.NewClient("http://127.0.0.1:7233", os.Getenv("STEPWELL_TOKEN"))
+	client := ripwinkle.NewClient("http://127.0.0.1:7233", os.Getenv("RIPWINKLE_TOKEN"))
 
-	worker := stepwell.NewWorker(client, stepwell.WorkerOptions{Queue: "greetings", Development: true})
-	stepwell.Register(worker, "greet", greet)
+	worker := ripwinkle.NewWorker(client, ripwinkle.WorkerOptions{Queue: "greetings", Development: true})
+	ripwinkle.Register(worker, "greet", greet)
 	go func() { log.Fatal(worker.Run(ctx)) }()
 
-	run, err := client.Start(ctx, "greet", "Ada", stepwell.StartOptions{Queue: "greetings"})
+	run, err := client.Start(ctx, "greet", "Ada", ripwinkle.StartOptions{Queue: "greetings"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func main() {
 }
 ```
 
-[`examples/order`](examples/order) is a complete saga with `TxStep` and compensations. `stepwell.Torture` runs one of your workflows against a server and crashes it before and after every server call, and `stepwell.Replay` checks new code against a recorded history.
+[`examples/order`](examples/order) is a complete saga with `TxStep` and compensations. `ripwinkle.Torture` runs one of your workflows against a server and crashes it before and after every server call, and `ripwinkle.Replay` checks new code against a recorded history.
 
 ## TypeScript
 
@@ -103,7 +103,7 @@ const greet = async (c: Context, name: string) => {
   return greeting;
 };
 
-const client = new Client("http://127.0.0.1:7233", { token: process.env.STEPWELL_TOKEN });
+const client = new Client("http://127.0.0.1:7233", { token: process.env.RIPWINKLE_TOKEN });
 const worker = new Worker(client, { queue: "greetings-ts", development: true });
 worker.register("greet", greet);
 const stop = new AbortController();
@@ -117,24 +117,37 @@ await working;
 
 [`examples/agent`](examples/agent) is an AI agent in which every model and tool call is a step, with a token budget and a human approval before a refund. It uses a scripted fake model unless you give it an API key.
 
+## Client methods
+
+| Go | TypeScript | Does |
+|---|---|---|
+| `Start`, `Get`, `Result` | `start`, `get`, `result`, `history` | Start a run, read it, wait for its output |
+| `Signal`, `Cancel` | `signal`, `cancel` | Send a signal; stop a run and compensate |
+| `Retry`, `Fork`, `Dismiss` | `retry`, `fork`, `dismiss` | Run a dead or blocked run again; start a new run from a step; set a dead run aside |
+| `List` | `list` | One page of runs, with filters and a summary view |
+| `SetSchedule`, `DeleteSchedule` | `setSchedule`, `deleteSchedule` | Cron schedules; without `paused`, a schedule stays paused or active |
+| `SetQueue` | `setQueue` | Replace the limits of a queue, or pause it |
+
+In TypeScript, `retry`, `fork`, `dismiss` and `list` return a whole number above 2^53 as `JSON.rawJSON`, so it can be sent back unchanged. `get`, `result`, `history` and workflow code round it.
+
 ## Effect modes
 
 A step's *result* is recorded once. Its *side effect* happens before that record is committed, so a crash can leave the engine not knowing whether it happened. Each step says how to deal with that.
 
 | Mode | For | What you get |
 |---|---|---|
-| `TxStep` (Go), `tx` inside a step (TypeScript) | effects in your own Postgres | Exactly once. The result is stored in the same transaction as the effect, in a `stepwell_effects` table in your database |
+| `TxStep` (Go), `tx` inside a step (TypeScript) | effects in your own Postgres | Exactly once. The result is stored in the same transaction as the effect, in a `ripwinkle_effects` table in your database |
 | Idempotency key (default) | APIs that accept a key | Once, as long as the API honours the key. Without that, the effect can happen again after a crash |
 | `WithCheck` / `check` | APIs where the effect can be looked up | Once, unless a stalled worker acts after the check. The step's context is cancelled when its lease is lost, which narrows that window |
 | `AtMostOnce` / `atMostOnce` | everything else | Never twice. An unknown outcome fails the step, and a person decides |
 
 `ReadOnly` marks a step without side effects: it may be repeated, added or removed freely.
 
-`HTTPStep` (`c.http` in TypeScript) goes further for HTTP. The worker only records the request, and the engine sends it: it commits "sending" before the first byte, and saves each answer to a local spool before the database. A worker crash then has no effect on the call. What is left is the engine's own machine dying, or the network failing, after the first byte was sent and before the answer arrived. By default such a call is reported as unknown and not sent again; with an idempotency key or a check it can be resolved. Calls go only to hosts listed in `STEPWELL_HTTP_ALLOW`.
+`HTTPStep` (`c.http` in TypeScript) goes further for HTTP. The worker only records the request, and the engine sends it: it commits "sending" before the first byte, and saves each answer to a local spool before the database. A worker crash then has no effect on the call. What is left is the engine's own machine dying, or the network failing, after the first byte was sent and before the answer arrived. By default such a call is reported as unknown and not sent again; with an idempotency key or a check it can be resolved. Calls go only to hosts listed in `RIPWINKLE_HTTP_ALLOW`.
 
 ## Guarantees and limits
 
-The chaos lab (`stepwell chaos`) kills workers and servers and cuts Redis and Postgres while runs execute, then checks that:
+The chaos lab (`ripwinkle chaos`) kills workers and servers and cuts Redis and Postgres while runs execute, then checks that:
 
 - every accepted run reaches a final state;
 - a step has at most one final result;
@@ -149,7 +162,7 @@ The Go tests add exhaustive crash tests: sample workflows are crashed before and
 
 These are tests, not proofs. The limits:
 
-- **Workflow code must be deterministic.** TypeScript replaces clocks and randomness and refuses timers and `fetch` in workflow code. Go cannot, so `stepwell vet` checks statically, and development mode replays every run before it ends. A Go closure that reads outside state can still escape both.
+- **Workflow code must be deterministic.** TypeScript replaces clocks and randomness and refuses timers and `fetch` in workflow code. Go cannot, so `ripwinkle vet` checks statically, and development mode replays every run before it ends. A Go closure that reads outside state can still escape both.
 - **Changed code blocks a run, it does not corrupt it.** A run whose recorded effects no longer match the code becomes `blocked` until you deploy matching code and retry it.
 - A payload (input or step result) is at most 1 MiB. A run has at most 10,000 events and 64 MiB of history; use `ContinueAsNew` or child workflows for longer work.
 - Durability is that of Postgres. `synchronous_commit` must be on, and a failover to an asynchronous replica can lose the last commits.
@@ -158,7 +171,7 @@ These are tests, not proofs. The limits:
 
 ## Performance
 
-`go run ./cmd/stepwell bench` on a Ryzen 7 7735HS (16 threads) with 15 GB RAM, Windows 11, Postgres 17 in Docker (16 CPUs, 3.8 GB). Server, workers and clients in one process, no Redis, 2,000 runs of 5 steps on 4 queues. Two runs of the command:
+`go run ./cmd/ripwinkle bench` on a Ryzen 7 7735HS (16 threads) with 15 GB RAM, Windows 11, Postgres 17 in Docker (16 CPUs, 3.8 GB). Server, workers and clients in one process, no Redis, 2,000 runs of 5 steps on 4 queues. Two runs of the command:
 
 | Shards | Steps | Runs/s | Idle run p50, start to seen finished |
 |---|---|---|---|
@@ -169,13 +182,13 @@ These are tests, not proofs. The limits:
 
 The two shards are two schemas of one Postgres, so this shows nothing about scaling, and the spread between runs is larger than any difference between shard counts.
 
-`go run ./cmd/stepwell chaos` (3,000 runs and 450 child runs, 40 s of faults) held all its checks on the same machine, in 1m12s on one shard and in 1m13s with `-shards 2`.
+`go run ./cmd/ripwinkle chaos` (3,000 runs and 450 child runs, 40 s of faults) held all its checks on the same machine, in 1m12s on one shard and in 1m13s with `-shards 2`.
 
 ## How it works
 
 ```
 Go and TypeScript workers ──HTTP──┐
-clients and dashboard ──────HTTP──┴─> stepwell serve ──> Postgres
+clients and dashboard ──────HTTP──┴─> ripwinkle serve ──> Postgres
                                       (any number)  ──> Redis (optional wake-ups)
                                                     ──> allowed hosts (HTTPStep)
 ```
@@ -188,7 +201,7 @@ clients and dashboard ──────HTTP──┴─> stepwell serve ──>
 - Commits are batched: results of read-only steps go with the next write, and the server commits the appends of many runs together.
 
 ```
-cmd/stepwell/     serve, gateway, migrate, vet, bench, chaos
+cmd/ripwinkle/     serve, gateway, migrate, vet, bench, chaos
 internal/store/   SQL, migrations, state machine
 internal/server/  HTTP API, background loops, event stream, dashboard
 internal/gateway/ outbound HTTP calls
@@ -198,7 +211,9 @@ testdata/         histories that both SDKs must replay the same way
 
 ## Configuration
 
-`stepwell serve -help` lists the flags. Each has an environment variable (`STEPWELL_DSN`, `STEPWELL_ADDR`, `STEPWELL_REDIS`, `STEPWELL_HTTP_ALLOW` and so on). Tokens come from the environment only: `STEPWELL_ADMIN_TOKEN`, `STEPWELL_WORKER_TOKEN`, `STEPWELL_READ_TOKEN`. `OTEL_EXPORTER_OTLP_ENDPOINT` turns on traces; metrics are at `/metrics`.
+`ripwinkle serve -help` lists the flags. Each has an environment variable (`RIPWINKLE_DSN`, `RIPWINKLE_ADDR`, `RIPWINKLE_REDIS`, `RIPWINKLE_HTTP_ALLOW` and so on). Tokens come from the environment only: `RIPWINKLE_ADMIN_TOKEN`, `RIPWINKLE_WORKER_TOKEN`, `RIPWINKLE_READ_TOKEN`. `OTEL_EXPORTER_OTLP_ENDPOINT` turns on traces; metrics are at `/metrics`, with sample alerts in [`examples/prometheus-alerts.yml`](examples/prometheus-alerts.yml). The server logs one line for each admin write (cancel, retry, fork, dismiss, signal, queue and schedule changes), refused ones too: route, target, status and remote address, never a token or a body.
+
+`RIPWINKLE_RETENTION` is how long `serve` keeps a run that succeeded, was cancelled or continued, and a dead run after you dismiss it (`POST /v1/runs/{id}/dismiss`): a duration of at least `1h`, `720h` (30 days) by default. Other `dead` runs and `blocked` runs stay until you act. An idempotency key lasts only as long as its run, so a shorter time also shortens the time in which a repeated start is recognised.
 
 ## Development
 

@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -22,9 +23,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/telemetry"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/telemetry"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 // MaxBody is the largest request body.
@@ -62,6 +63,8 @@ type Server struct {
 
 	mu      sync.Mutex
 	pollers map[string]*poller // by queue
+
+	overviews overviewCache
 }
 
 func New(st *store.Store, bus *wake.Bus, tokens Tokens, log *slog.Logger) *Server {
@@ -76,7 +79,7 @@ type handler func(r *http.Request) (int, any, error)
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	route := func(pattern string, allow role, h handler) {
-		mux.Handle(pattern, s.guard(allow, func(w http.ResponseWriter, r *http.Request) {
+		counted := s.guard(allow, func(w http.ResponseWriter, r *http.Request) {
 			status, body, err := h(r)
 			code := ""
 			if err != nil {
@@ -84,9 +87,13 @@ func (s *Server) Handler() http.Handler {
 			} else {
 				reply(w, status, body)
 			}
-			s.metrics.Add(telemetry.Series("stepwell_requests_total", "route", pattern,
+			s.metrics.Add(telemetry.Series("ripwinkle_requests_total", "route", pattern,
 				"status", strconv.Itoa(status), "code", code), 1)
-		}))
+		})
+		if allow == admin { // every admin route writes
+			counted = s.audit(pattern, counted)
+		}
+		mux.Handle(pattern, counted)
 	}
 	route("POST /v1/runs", worker, s.createRun)
 	route("GET /v1/runs", read, s.listRuns)
@@ -95,6 +102,8 @@ func (s *Server) Handler() http.Handler {
 	route("POST /v1/runs/{id}/cancel", admin, s.cancel)
 	route("POST /v1/runs/{id}/retry", admin, s.retry)
 	route("POST /v1/runs/{id}/fork", admin, s.fork)
+	route("POST /v1/runs/{id}/dismiss", admin, s.dismiss)
+	route("GET /v1/runs/{id}/signals", read, s.signals)
 	route("POST /v1/runs/{id}/signals", admin, s.signal)
 	route("GET /v1/queues", read, s.listQueues)
 	route("PUT /v1/queues/{name}", admin, s.setQueue)
@@ -102,9 +111,11 @@ func (s *Server) Handler() http.Handler {
 	route("PUT /v1/schedules/{name}", admin, s.setSchedule)
 	route("DELETE /v1/schedules/{name}", admin, s.deleteSchedule)
 	route("GET /v1/workers", read, s.listWorkers)
+	route("GET /v1/overview", read, s.overview)
+	route("GET /v1/info", read|worker, s.info)
 	mux.Handle("GET /v1/stream", s.guard(read, func(w http.ResponseWriter, r *http.Request) {
 		// counted as it starts: it stays open for long
-		s.metrics.Add(telemetry.Series("stepwell_requests_total", "route", "GET /v1/stream", "status", "200", "code", ""), 1)
+		s.metrics.Add(telemetry.Series("ripwinkle_requests_total", "route", "GET /v1/stream", "status", "200", "code", ""), 1)
 		s.stream(w, r)
 	}))
 
@@ -162,11 +173,33 @@ func hostname(hostport string) string {
 	return strings.Trim(hostport, "[]")
 }
 
+// audit logs one line for each admin write, refused ones too. It never logs a
+// token, a body or an error text, which can repeat the body.
+func (s *Server) audit(route string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answer := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(answer, r)
+		s.log.Info("admin write", "route", route, "target", cmp.Or(r.PathValue("id"), r.PathValue("name")),
+			"status", answer.status, "remote", r.RemoteAddr)
+	})
+}
+
+// statusWriter keeps the status of an answer. Every answer of the API sets one.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
 // guard checks the protocol version and the token of an API request.
 func (s *Server) guard(allow role, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if major, _, _ := strings.Cut(r.Header.Get("Stepwell-Protocol"), "."); major != "1" {
-			replyError(w, http.StatusBadRequest, "protocol_mismatch", "this server speaks Stepwell-Protocol: 1")
+		if major, _, _ := strings.Cut(r.Header.Get("Ripwinkle-Protocol"), "."); major != "1" {
+			replyError(w, http.StatusBadRequest, "protocol_mismatch", "this server speaks Ripwinkle-Protocol: 1")
 			return
 		}
 		if s.tokens != (Tokens{}) {

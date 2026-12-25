@@ -24,7 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 const (
@@ -160,7 +160,7 @@ func (l *lab) call(ctx context.Context, path string, body any) (int, []byte, err
 	if err != nil {
 		return 0, nil, err
 	}
-	req.Header.Set("Stepwell-Protocol", "1")
+	req.Header.Set("Ripwinkle-Protocol", "1")
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -240,7 +240,7 @@ func (l *lab) watch(ctx context.Context) {
 
 func chaos(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("chaos", flag.ContinueOnError)
-	dsnFlag := flags.String("dsn", "", "Postgres URL (STEPWELL_DSN); the shards are schemas in it")
+	dsnFlag := flags.String("dsn", "", "Postgres URL (RIPWINKLE_DSN); the shards are schemas in it")
 	redisFlag := flags.String("redis", "redis://127.0.0.1:56379", "Redis URL")
 	runs := flags.Int("runs", 3000, "runs to start")
 	shards := flags.Int("shards", 1, "1 or 2")
@@ -256,7 +256,7 @@ func chaos(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	logs, err := os.MkdirTemp("", "stepwell-chaos-")
+	logs, err := os.MkdirTemp("", "ripwinkle-chaos-")
 	if err != nil {
 		return err
 	}
@@ -365,14 +365,14 @@ func chaos(ctx context.Context, args []string) error {
 		listener.Close()
 		l.urls = append(l.urls, "http://"+addr) // NOSONAR: loopback
 		servers = append(servers, &node{start: command("server"+strconv.Itoa(i), []string{
-			"STEPWELL_DSN=" + strings.Join(cutDSNs, " "), "STEPWELL_REDIS=" + redisURL.String(),
-			"STEPWELL_ADMIN_TOKEN=", "STEPWELL_WORKER_TOKEN=", "STEPWELL_READ_TOKEN=", "STEPWELL_HTTP_ALLOW=",
+			"RIPWINKLE_DSN=" + strings.Join(cutDSNs, " "), "RIPWINKLE_REDIS=" + redisURL.String(),
+			"RIPWINKLE_ADMIN_TOKEN=", "RIPWINKLE_WORKER_TOKEN=", "RIPWINKLE_READ_TOKEN=", "RIPWINKLE_HTTP_ALLOW=",
 		}, "serve", "-addr", addr)})
 	}
 	for i := range chaosWorkers {
 		workers = append(workers, &node{start: command("worker"+strconv.Itoa(i), []string{
-			"STEPWELL_CHAOS_URL=" + l.urls[i%chaosServers], "STEPWELL_CHAOS_TARGET=http://" + target.Addr().String(),
-			"STEPWELL_CHAOS_DSN=" + cutDSNs[0],
+			"RIPWINKLE_CHAOS_URL=" + l.urls[i%chaosServers], "RIPWINKLE_CHAOS_TARGET=http://" + target.Addr().String(),
+			"RIPWINKLE_CHAOS_DSN=" + cutDSNs[0],
 		}, "chaos-worker")})
 	}
 	ensure := func() error {

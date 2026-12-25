@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/robfig/cron/v3"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 type newRun struct {
@@ -100,14 +102,57 @@ func number(r *http.Request, name string) (int64, error) {
 	return n, nil
 }
 
+// timestamp reads an RFC 3339 time; an absent one is the zero time.
+func timestamp(r *http.Request, name string) (time.Time, error) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %s", store.ErrInvalid, name)
+	}
+	return t, nil
+}
+
+func summaryView(r *http.Request) (bool, error) {
+	switch r.URL.Query().Get("view") {
+	case "":
+		return false, nil
+	case "summary":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: view", store.ErrInvalid)
+}
+
 func (s *Server) listRuns(r *http.Request) (int, any, error) {
 	limit, err := number(r, "limit")
 	if err != nil {
 		return 0, nil, err
 	}
 	q := r.URL.Query()
-	runs, next, err := s.store.ListRuns(r.Context(), store.RunFilter{Status: q.Get("status"),
-		Workflow: q.Get("workflow"), Queue: q.Get("queue"), Cursor: q.Get("cursor"), Limit: int(limit)})
+	f := store.RunFilter{Status: q.Get("status"), Workflow: q.Get("workflow"), Queue: q.Get("queue"),
+		Worker: q.Get("worker"), Parent: q.Get("parent"), ConcurrencyKey: q.Get("concurrency_key"),
+		IdempotencyKey: q.Get("idempotency_key"), WaitingFor: q.Get("waiting_for"),
+		Cursor: q.Get("cursor"), Limit: int(limit)}
+	if f.Summary, err = summaryView(r); err != nil {
+		return 0, nil, err
+	}
+	if f.CreatedAfter, err = timestamp(r, "created_after"); err != nil {
+		return 0, nil, err
+	}
+	if f.CreatedBefore, err = timestamp(r, "created_before"); err != nil {
+		return 0, nil, err
+	}
+	switch v := q.Get("dismissed"); v {
+	case "":
+	case "true", "false":
+		yes := v == "true"
+		f.Dismissed = &yes
+	default:
+		return 0, nil, fmt.Errorf("%w: dismissed", store.ErrInvalid)
+	}
+	runs, next, err := s.store.ListRuns(r.Context(), f)
 	return http.StatusOK, map[string]any{"runs": runs, "next_cursor": next}, err
 }
 
@@ -125,7 +170,25 @@ func (s *Server) events(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	evs, err := s.store.Events(r.Context(), r.PathValue("id"), after)
+	limit, err := number(r, "limit")
+	if err != nil {
+		return 0, nil, err
+	}
+	summary, err := summaryView(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	evs, err := s.store.Events(r.Context(), r.PathValue("id"), after, int(limit))
+	if err != nil {
+		return 0, nil, err
+	}
+	if summary {
+		for _, e := range evs {
+			if err := e.Summarize(); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
 	return http.StatusOK, map[string]any{"events": evs}, err
 }
 
@@ -165,6 +228,19 @@ func (s *Server) retry(r *http.Request) (int, any, error) {
 	return http.StatusOK, run, err
 }
 
+func (s *Server) dismiss(r *http.Request) (int, any, error) {
+	if _, err := decode[struct{}](r); err != nil {
+		return 0, nil, err
+	}
+	id := r.PathValue("id")
+	if err := s.store.Dismiss(r.Context(), id); err != nil {
+		return 0, nil, err
+	}
+	s.changed(r.Context(), id)
+	run, err := s.store.GetRun(r.Context(), id)
+	return http.StatusOK, run, err
+}
+
 func (s *Server) fork(r *http.Request) (int, any, error) {
 	body, err := decode[struct {
 		FromSeq *int            `json:"from_seq"`
@@ -182,6 +258,19 @@ func (s *Server) fork(r *http.Request) (int, any, error) {
 	}
 	s.announce(run)
 	return http.StatusCreated, run, nil
+}
+
+func (s *Server) signals(r *http.Request) (int, any, error) {
+	after, err := number(r, "after")
+	if err != nil {
+		return 0, nil, err
+	}
+	limit, err := number(r, "limit")
+	if err != nil {
+		return 0, nil, err
+	}
+	list, err := s.store.Signals(r.Context(), r.PathValue("id"), after, int(limit))
+	return http.StatusOK, map[string]any{"signals": list}, err
 }
 
 func (s *Server) signal(r *http.Request) (int, any, error) {
@@ -258,6 +347,49 @@ func (s *Server) deleteSchedule(r *http.Request) (int, any, error) {
 func (s *Server) listWorkers(r *http.Request) (int, any, error) {
 	workers, err := s.store.ListWorkers(r.Context())
 	return http.StatusOK, map[string]any{"workers": workers}, err
+}
+
+// overviewFor is how long one read of the overview answers for all callers.
+const overviewFor = 2 * time.Second
+
+type overviewCache struct {
+	sync.Mutex
+	until time.Time // by the process clock: only the age of the cache
+	value *store.Overview
+	err   error
+}
+
+func (s *Server) overview(*http.Request) (int, any, error) {
+	c := &s.overviews
+	c.Lock()
+	defer c.Unlock()
+	if !time.Now().Before(c.until) {
+		// not the request's context: the others wait for this answer too
+		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		defer cancel()
+		c.value, c.err = s.store.Overview(ctx)
+		c.until = time.Now().Add(overviewFor)
+	}
+	return http.StatusOK, c.value, c.err
+}
+
+// info tells a caller, such as the dashboard, what it can do here.
+func (s *Server) info(r *http.Request) (int, any, error) {
+	name := "admin" // also without tokens
+	if s.tokens != (Tokens{}) {
+		switch got, _ := s.role(r); { // guard has checked it
+		case got&admin != 0:
+		case got&worker != 0:
+			name = "worker"
+		default:
+			name = "read"
+		}
+	}
+	version := "(devel)"
+	if b, ok := debug.ReadBuildInfo(); ok && b.Main.Version != "" {
+		version = b.Main.Version
+	}
+	return http.StatusOK, map[string]any{"role": name, "version": version, "shards": len(s.store.Shards())}, nil
 }
 
 // stream sends run changes as server-sent events. It is a hint to fetch again:

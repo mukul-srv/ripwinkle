@@ -144,10 +144,66 @@ func (s *Store) GetRun(ctx context.Context, id string) (*Run, error) {
 	return getRun(ctx, s.pool, id, "")
 }
 
+// RunFilter selects runs; an empty field selects all.
 type RunFilter struct {
-	Status, Workflow, Queue string
-	Cursor                  string // from the previous page
-	Limit                   int    // default 50, at most 500
+	Status                         string // a comma list
+	Workflow, Queue                string
+	Worker, Parent                 string
+	ConcurrencyKey, IdempotencyKey string
+	WaitingFor                     string // a signal name, or * for any
+	CreatedAfter, CreatedBefore    time.Time
+	Dismissed                      *bool
+	Summary                        bool   // no input or output, and error_preview for error
+	Cursor                         string // from the previous page
+	Limit                          int    // default 50, at most 500
+}
+
+// where returns the conditions of f and their arguments. Only the filters that
+// are set appear, so that Postgres can plan for them.
+func (f RunFilter) where() (string, []any) {
+	cond, args := "true", []any{}
+	add := func(c string, v any) {
+		args = append(args, v)
+		cond += " AND " + strings.ReplaceAll(c, "?", "$"+strconv.Itoa(len(args)))
+	}
+	if f.Status != "" {
+		add("status = ANY(?)", strings.Split(f.Status, ","))
+	}
+	for _, c := range [...]struct{ column, value string }{
+		{"workflow", f.Workflow}, {"queue", f.Queue}, {"worker_id", f.Worker}, {"parent_id", f.Parent},
+		{"concurrency_key", f.ConcurrencyKey}, {"idempotency_key", f.IdempotencyKey},
+	} {
+		if c.value != "" {
+			add(c.column+" = ?", c.value)
+		}
+	}
+	if f.WaitingFor == "*" {
+		cond += " AND waiting_for IS NOT NULL"
+	} else if f.WaitingFor != "" {
+		add("waiting_for @> ARRAY[?::text]", f.WaitingFor)
+	}
+	if !f.CreatedAfter.IsZero() {
+		add("created_at > ?", f.CreatedAfter)
+	}
+	if !f.CreatedBefore.IsZero() {
+		add("created_at < ?", f.CreatedBefore)
+	}
+	if f.Dismissed != nil {
+		add("(dismissed_at IS NOT NULL) = ?", *f.Dismissed)
+	}
+	return cond, args
+}
+
+// query takes two more arguments than it returns: the num to list below, 0 for
+// none, and the limit.
+func (f RunFilter) query() (string, []any) {
+	cols := runCols
+	if f.Summary {
+		cols = summaryCols
+	}
+	cond, args := f.where()
+	return fmt.Sprintf(`SELECT %s FROM runs WHERE %s AND ($%d::bigint = 0 OR num < $%[3]d) ORDER BY num DESC LIMIT $%d`,
+		cols, cond, len(args)+1, len(args)+2), args
 }
 
 // ListRuns returns runs newest first. next is empty on the last page. The cursor
@@ -169,15 +225,13 @@ func (s *Store) ListRuns(ctx context.Context, f RunFilter) (runs []*Run, next st
 		f.Limit = 50
 	}
 	f.Limit = min(f.Limit, 500)
+	query, args := f.query()
 	only, known := s.placed.Load(f.Queue) // the other shards have none, and may be down
 	pages, err := each(s, func(s *Store) ([][]*Run, error) {
 		if known && only != s.num {
 			return [][]*Run{nil}, nil
 		}
-		page, err := collect[Run](ctx, s.pool, `SELECT `+runCols+` FROM runs
-			WHERE ($1 = '' OR status = $1) AND ($2 = '' OR workflow = $2) AND ($3 = '' OR queue = $3)
-			AND ($4::bigint = 0 OR num < $4) ORDER BY num DESC LIMIT $5`,
-			f.Status, f.Workflow, f.Queue, before[s.num], f.Limit+1)
+		page, err := collect[Run](ctx, s.pool, query, append(slices.Clone(args), before[s.num], f.Limit+1)...)
 		return [][]*Run{page}, err
 	})
 	if err != nil {
@@ -426,6 +480,33 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 	})
 }
 
+// Dismiss takes a dead run out of the counts of what needs action and lets Prune
+// delete it Retention later. Retry still works until then. A second call changes
+// nothing, so it does not start the time again.
+func (s *Store) Dismiss(ctx context.Context, id string) error {
+	s, err := s.home(id)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		r, err := lockRun(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if r.Status != StatusDead {
+			return fmt.Errorf("%w: dismiss a %s run", ErrInvalidState, r.Status)
+		}
+		if r.DismissedAt != nil {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runs SET dismissed_at = clock_timestamp() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		_, err = addEvent(ctx, tx, r, nil, "run_dismissed", "", "", struct{}{})
+		return err
+	})
+}
+
 // reset covers the positions in seqs and, unless from is nil, those at or after
 // it, and frees the signals consumed there. Without from no generation changes:
 // a step in flight that left no event must keep its key.
@@ -560,6 +641,39 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 	return fork, nil
 }
 
+// SentSignal is a stored signal; ConsumedAt is nil while no run has read it.
+type SentSignal struct {
+	ID          int64           `db:"id" json:"id"` // the after of the next page
+	Name        string          `db:"name" json:"name"`
+	Payload     json.RawMessage `db:"payload" json:"payload"`
+	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
+	ConsumedAt  *time.Time      `db:"consumed_at" json:"consumed_at,omitempty"`
+	ConsumedSeq *int            `db:"consumed_seq" json:"consumed_seq,omitempty"`
+}
+
+const signalsQuery = `SELECT id, name, payload, created_at, consumed_at, consumed_seq
+	FROM signals WHERE run_id = $1 AND id > $2 ORDER BY id LIMIT $3`
+
+// Signals returns one page of the signals of one run, oldest first, after the one
+// with ID after; limit is 20 if 0 and at most 100, as a payload can be 1 MiB.
+// Those not consumed when a run continues as new move to its successor.
+func (s *Store) Signals(ctx context.Context, runID string, after int64, limit int) ([]*SentSignal, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("%w: limit", ErrInvalid)
+	}
+	if limit == 0 {
+		limit = 20
+	}
+	s, err := s.home(runID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.GetRun(ctx, runID); err != nil {
+		return nil, err
+	}
+	return collect[SentSignal](ctx, s.pool, signalsQuery, runID, after, min(limit, 100))
+}
+
 // Signal stores a signal for the newest run of the chain and wakes it if it
 // waits for that name. A repeat with the same idempotency key does nothing.
 func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessage, key string) error {
@@ -604,7 +718,8 @@ func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessag
 		}
 		for _, w := range waits {
 			if w.kind == "signal" && w.name == name {
-				_, err = tx.Exec(ctx, `UPDATE runs SET run_at = least(run_at, clock_timestamp()) WHERE id = $1`, r.ID)
+				_, err = tx.Exec(ctx, `UPDATE runs SET run_at = least(run_at, clock_timestamp()),
+					waiting_for = nullif(array_remove(waiting_for, $2), '{}') WHERE id = $1`, r.ID, name)
 				return err
 			}
 		}

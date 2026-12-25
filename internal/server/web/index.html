@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stepwell</title>
+<title>Ripwinkle</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/style.css">
 <script type="module" src="/app.js"></script>
@@ -11,13 +11,16 @@
 <body>
 <a class="skip" href="#main" id="skip">Skip to content</a>
 <header>
-<strong>Stepwell</strong>
+<strong>Ripwinkle</strong>
 <nav aria-label="Main" id="nav" hidden>
+<a href="#/">Overview</a>
 <a href="#/runs">Runs</a>
-<a href="#/dead">Dead letters</a>
+<a href="#/schedules">Schedules</a>
 <a href="#/queues">Queues</a>
+<a href="#/workers">Workers</a>
 </nav>
 <span id="live" role="status"></span>
+<span id="role" class="muted"></span>
 <button type="button" id="logout" hidden>Log out</button>
 </header>
 <p id="message" role="alert"></p>

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 // pollEvery is how long a poller waits without a hint: the bound on latency
@@ -51,6 +51,9 @@ func (s *Server) kick(queue string) {
 func (s *Server) longPoll(ctx context.Context, params store.ClaimParams, wait time.Duration) ([]store.Task, error) {
 	if wait == 0 || params.Max <= 0 || len(params.Workflows) == 0 || params.WorkerID == "" {
 		return s.store.Claim(ctx, params) // which also reports what is invalid
+	}
+	if err := s.store.SeeWorker(ctx, params); err != nil {
+		return nil, err
 	}
 	sorted := slices.Sorted(slices.Values(params.Workflows))
 	w := &waiter{p: params, workflows: strings.Join(sorted, "\x00"), ch: make(chan claimResult, 1)}

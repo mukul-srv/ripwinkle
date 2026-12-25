@@ -1,8 +1,8 @@
 // The worker process of server_test.go. An effect is a file with the key of its step.
 import { rmSync, writeFileSync } from "node:fs";
-import { call, Client, ContinueAsNew, StepwellError, Worker, type Context, type StepInfo } from "../src/index.ts";
+import { call, Client, ContinueAsNew, RipwinkleError, Worker, type Context, type StepInfo } from "../src/index.ts";
 
-const { STEPWELL_URL, TARGET_URL, EFFECTS } = process.env as Record<string, string>;
+const { RIPWINKLE_URL, TARGET_URL, EFFECTS } = process.env as Record<string, string>;
 const file = (key: string) => `${EFFECTS}/${key.replaceAll(":", "_")}`;
 const effect = (name: string, step: StepInfo) => {
   writeFileSync(file(step.key), name);
@@ -25,11 +25,11 @@ async function trip(c: Context, input: { fail?: boolean; again?: boolean }) {
     key: true, undoHttp: () => ({ method: "POST", url: TARGET_URL + "/refund", options: { key: true } }),
   });
   out.push(res.body.toString(), c.version("v2"), Date.now() >= started);
-  if (input.fail) throw new StepwellError("no_seat", "the flight is full");
+  if (input.fail) throw new RipwinkleError("no_seat", "the flight is full");
   return out;
 }
 
-const worker = new Worker(new Client(STEPWELL_URL!), { development: true });
+const worker = new Worker(new Client(RIPWINKLE_URL!), { development: true });
 worker.register("trip", trip);
 worker.register("child", (c: Context, id: string) => c.step("look", id, () => "seen", { readOnly: true }));
 await worker.run();

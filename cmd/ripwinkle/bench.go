@@ -15,17 +15,17 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mukul-srv/stepwell/internal/server"
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/wake"
-	stepwell "github.com/mukul-srv/stepwell/sdk"
+	"github.com/mukul-srv/ripwinkle/internal/server"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
+	ripwinkle "github.com/mukul-srv/ripwinkle/sdk"
 )
 
 const benchQueues = 4
 
 func bench(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("bench", flag.ContinueOnError)
-	dsn := flags.String("dsn", "", "Postgres URL (STEPWELL_DSN); the shards are schemas in it")
+	dsn := flags.String("dsn", "", "Postgres URL (RIPWINKLE_DSN); the shards are schemas in it")
 	runs := flags.Int("runs", 2000, "runs in each case")
 	steps := flags.Int("steps", 5, "steps in each run")
 	if err := flags.Parse(args); err != nil {
@@ -92,20 +92,20 @@ func benchCase(ctx context.Context, out io.Writer, dsn string, shards, runs, ste
 	wg.Go(func() { api.Run(ctx) })
 	wg.Go(func() { _ = web.Serve(listener) })
 
-	client := stepwell.NewClient("http://"+listener.Addr().String(), "") // NOSONAR: loopback
-	var opts []stepwell.Option
+	client := ripwinkle.NewClient("http://"+listener.Addr().String(), "") // NOSONAR: loopback
+	var opts []ripwinkle.Option
 	name := "effect"
 	if readOnly {
-		opts, name = []stepwell.Option{stepwell.ReadOnly()}, "read-only"
+		opts, name = []ripwinkle.Option{ripwinkle.ReadOnly()}, "read-only"
 	}
 	queue := func(i int) string { return fmt.Sprintf("bench-%d", i%benchQueues) }
 	for i := range benchQueues {
-		w := stepwell.NewWorker(client, stepwell.WorkerOptions{Queue: queue(i), Concurrency: 50, Logger: quiet(),
+		w := ripwinkle.NewWorker(client, ripwinkle.WorkerOptions{Queue: queue(i), Concurrency: 50, Logger: quiet(),
 			ShutdownTimeout: time.Second})
-		stepwell.Register(w, "bench", func(c *stepwell.Context, n int) (int, error) {
+		ripwinkle.Register(w, "bench", func(c *ripwinkle.Context, n int) (int, error) {
 			for range steps {
 				var err error
-				n, err = stepwell.Step(c, "add", n, func(_ context.Context, n int) (int, error) { return n + 1, nil }, opts...)
+				n, err = ripwinkle.Step(c, "add", n, func(_ context.Context, n int) (int, error) { return n + 1, nil }, opts...)
 				if err != nil {
 					return 0, err
 				}
@@ -114,7 +114,7 @@ func benchCase(ctx context.Context, out io.Writer, dsn string, shards, runs, ste
 		})
 		wg.Go(func() {
 			if err := w.Run(ctx); err != nil {
-				fmt.Fprintln(os.Stderr, "stepwell: worker:", err)
+				fmt.Fprintln(os.Stderr, "ripwinkle: worker:", err)
 				cancel()
 			}
 		})
@@ -124,7 +124,7 @@ func benchCase(ctx context.Context, out io.Writer, dsn string, shards, runs, ste
 	var idle []time.Duration
 	for i := range 50 {
 		began := time.Now()
-		run, err := client.Start(ctx, "bench", 0, stepwell.StartOptions{Queue: queue(i)})
+		run, err := client.Start(ctx, "bench", 0, ripwinkle.StartOptions{Queue: queue(i)})
 		if err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func benchCase(ctx context.Context, out io.Writer, dsn string, shards, runs, ste
 	for range 32 {
 		starters.Go(func() {
 			for i := range next {
-				if _, err := client.Start(ctx, "bench", 0, stepwell.StartOptions{Queue: queue(i)}); err != nil {
+				if _, err := client.Start(ctx, "bench", 0, ripwinkle.StartOptions{Queue: queue(i)}); err != nil {
 					select {
 					case failed <- err:
 					default:

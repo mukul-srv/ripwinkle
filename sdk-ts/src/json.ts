@@ -1,10 +1,14 @@
 import { createHash } from "node:crypto";
-import { permanent, StepwellError } from "./errors.ts";
+import { permanent, RipwinkleError } from "./errors.ts";
 
 export const maxPayload = 1 << 20; // of the server
 
+/** For JSON.parse: a whole number that a number cannot hold stays as its raw JSON text. */
+export const exact = (_: string, v: unknown, context?: { source: string }): unknown =>
+  typeof v === "number" && !Number.isSafeInteger(v) && /^-?\d+$/.test(context?.source ?? "") ? JSON.rawJSON(context!.source) : v;
+
 /** The value as it comes back from the server. Throws if one payload cannot hold it. */
-export function plain(value: unknown): any {
+export function plain(value: unknown, reviver?: typeof exact): any {
   let text: string;
   try {
     text = JSON.stringify(value) ?? "null";
@@ -13,10 +17,10 @@ export function plain(value: unknown): any {
       text = JSON.stringify(value, (_, v) => (typeof v === "string" ? v.toWellFormed() : v));
     }
   } catch (e) {
-    throw permanent(new StepwellError("invalid_json", (e as Error).message));
+    throw permanent(new RipwinkleError("invalid_json", (e as Error).message));
   }
-  if (Buffer.byteLength(text) > maxPayload) throw permanent(new StepwellError("too_large", "the value is over 1 MiB"));
-  return JSON.parse(text);
+  if (Buffer.byteLength(text) > maxPayload) throw permanent(new RipwinkleError("too_large", "the value is over 1 MiB"));
+  return JSON.parse(text, reviver);
 }
 
 /** RFC 8785, for a value that JSON.parse returned. */
@@ -33,7 +37,7 @@ export function fingerprint(kind: string, name: string, input: unknown): string 
 
 /** Milliseconds, rounded up so that a short wait is not no wait. */
 export function millis(ms: number): number {
-  if (!Number.isFinite(ms)) throw new StepwellError("invalid", `${ms} is not a duration`);
+  if (!Number.isFinite(ms)) throw new RipwinkleError("invalid", `${ms} is not a duration`);
   return Math.ceil(Math.max(ms, 0));
 }
 
