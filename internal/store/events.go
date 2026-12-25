@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,35 @@ type Event struct {
 	Data      json.RawMessage `db:"data" json:"data,omitempty"`
 	FP        string          `db:"fp" json:"fp,omitempty"`
 	CreatedAt time.Time       `db:"created_at" json:"created_at"`
+	Omitted   []string        `db:"-" json:"omitted,omitempty"` // by Summarize
+}
+
+// summaryValue is the largest value of the data that a summary keeps.
+const summaryValue = 1 << 10
+
+// Summarize drops every top-level value of the data over 1 KiB and names it in
+// Omitted.
+func (e *Event) Summarize() error {
+	if len(e.Data) <= summaryValue {
+		return nil
+	}
+	var data map[string]json.RawMessage
+	if err := json.Unmarshal(e.Data, &data); err != nil {
+		return err
+	}
+	for k, v := range data {
+		if len(v) > summaryValue {
+			e.Omitted = append(e.Omitted, k)
+			delete(data, k)
+		}
+	}
+	if e.Omitted == nil {
+		return nil
+	}
+	slices.Sort(e.Omitted)
+	var err error
+	e.Data, err = json.Marshal(data)
+	return err
 }
 
 const eventCols = `id, run_id, epoch, seq, type, name, data, coalesce(fp, '') AS fp, created_at`
@@ -161,8 +191,12 @@ func liveHistory(ctx context.Context, q querier, runID string) ([]*Event, error)
 	return append(evs, unwind...), err
 }
 
-// Events returns every event of a run with id > after, oldest first.
-func (s *Store) Events(ctx context.Context, runID string, after int64) ([]*Event, error) {
+// Events returns the events of a run with id > after, oldest first: at most
+// limit of them, or all if it is 0.
+func (s *Store) Events(ctx context.Context, runID string, after int64, limit int) ([]*Event, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("%w: limit", ErrInvalid)
+	}
 	s, err := s.home(runID)
 	if err != nil {
 		return nil, err
@@ -171,7 +205,8 @@ func (s *Store) Events(ctx context.Context, runID string, after int64) ([]*Event
 		return nil, err
 	}
 	return collect[Event](ctx, s.pool,
-		`SELECT `+eventCols+` FROM events WHERE run_id = $1 AND id > $2 ORDER BY id`, runID, after)
+		`SELECT `+eventCols+` FROM events WHERE run_id = $1 AND id > $2 ORDER BY id LIMIT nullif($3::bigint, 0)`,
+		runID, after, limit)
 }
 
 func (s *Store) LiveHistory(ctx context.Context, runID string) ([]*Event, error) {

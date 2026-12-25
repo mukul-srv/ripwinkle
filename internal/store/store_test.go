@@ -469,9 +469,9 @@ func TestRetryAndFork(t *testing.T) {
 	equal(t, status(t, s, id, StatusQueued).Crashes, 0)
 	equal(t, history(t, s, id), want)
 
-	all, err := s.Events(ctx, id, 0)
+	all, err := s.Events(ctx, id, 0, 0)
 	must(t, err)
-	rest, err := s.Events(ctx, id, all[0].ID)
+	rest, err := s.Events(ctx, id, all[0].ID, 0)
 	must(t, err)
 	equal(t, len(rest), len(all)-1)
 

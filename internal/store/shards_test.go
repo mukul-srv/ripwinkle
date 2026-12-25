@@ -69,7 +69,7 @@ func startFar(t testing.TB, s *Store, parent Task, seq int, detached bool) *Run 
 
 func dones(t testing.TB, s *Store, id string) (out []childData) {
 	t.Helper()
-	evs, err := s.Events(ctx, id, 0)
+	evs, err := s.Events(ctx, id, 0, 0)
 	must(t, err)
 	for _, e := range evs {
 		if e.Type == "child_done" {

@@ -51,7 +51,7 @@ func TestPruneContinuedKeepsRows(t *testing.T) {
 		equal(t, n, want)
 	}
 	equal(t, get(t, s, first).EventsPruned, true)
-	evs, err := s.Events(ctx, first, 0)
+	evs, err := s.Events(ctx, first, 0, 0)
 	must(t, err)
 	equal(t, len(evs), 0)
 	_, err = s.Fork(ctx, first, 1, nil)

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,4 +30,31 @@ func TestReadSide(t *testing.T) {
 	for _, bad := range []string{"view=all", "dismissed=1", "created_after=yesterday", "created_before=1"} {
 		a.fails(400, "invalid", "GET", "/v1/runs?"+bad, nil)
 	}
+
+	big := strings.Repeat("x", 2000)
+	a.do(200, "POST", "/v1/runs/"+id+"/signals", obj{"name": "extra", "payload": big})
+	a.do(200, "POST", "/v1/runs/"+id+"/signals", obj{"name": "go", "payload": 2})
+	c = a.claimOne("wf")
+	a.step(c, 1, "step_completed", "a", obj{"result": big, "small": "\u0000"})
+
+	events := "/v1/runs/" + id + "/events"
+	all := a.do(200, "GET", events, nil)["events"].([]any)
+	page := a.do(200, "GET", events+"?limit=2", nil)["events"].([]any)
+	if len(all) <= 2 || len(page) != 2 {
+		t.Fatal(len(all), len(page))
+	}
+	sum := a.do(200, "GET", events+"?view=summary", nil)["events"].([]any)
+	last := sum[len(sum)-1].(obj)
+	data := last["data"].(obj)
+	if len(sum) != len(all) || data["result"] != nil || data["small"] != "\u0000" ||
+		last["omitted"].([]any)[0] != "result" || sum[0].(obj)["omitted"] != nil {
+		t.Fatal(last)
+	}
+	// the full event
+	full := a.do(200, "GET", fmt.Sprintf("%s?after=%.0f&limit=1", events, last["id"].(float64)-1), nil)
+	if full["events"].([]any)[0].(obj)["data"].(obj)["result"] != big {
+		t.Fatal(full)
+	}
+	a.fails(400, "invalid", "GET", events+"?limit=-1", nil)
+	a.fails(400, "invalid", "GET", events+"?view=all", nil)
 }

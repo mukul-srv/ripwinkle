@@ -168,7 +168,25 @@ func (s *Server) events(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	evs, err := s.store.Events(r.Context(), r.PathValue("id"), after)
+	limit, err := number(r, "limit")
+	if err != nil {
+		return 0, nil, err
+	}
+	summary, err := summaryView(r)
+	if err != nil {
+		return 0, nil, err
+	}
+	evs, err := s.store.Events(r.Context(), r.PathValue("id"), after, int(limit))
+	if err != nil {
+		return 0, nil, err
+	}
+	if summary {
+		for _, e := range evs {
+			if err := e.Summarize(); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
 	return http.StatusOK, map[string]any{"events": evs}, err
 }
 
