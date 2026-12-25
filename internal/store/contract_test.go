@@ -216,10 +216,61 @@ func TestRetryRefusals(t *testing.T) {
 	_, err := s.Finish(ctx, id, task.Epoch, Result{Status: StatusDead, FailedSeqs: []int{1}, NextSeq: 2})
 	must(t, err)
 	wantErr(t, retry(s, id), ErrCompensated)
-	// a fork takes no compensation with it
+	// nor can a fork keep the result that was undone
+	_, err = s.Fork(ctx, id, 1, nil)
+	wantErr(t, err, ErrCompensated)
+	fork, err := s.Fork(ctx, id, 0, nil)
+	must(t, err)
+	equal(t, history(t, s, fork.ID), "[]")
+}
+
+func TestForkAndCompensations(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	id := task.Run.ID
+	add(t, s, task, 0, "step_completed", "a", `{}`)
+	add(t, s, task, 1, "step_intent", "pay", `{"undo":true}`)
+	add(t, s, task, 1, "step_completed", "pay", `{}`)
+	add(t, s, task, 2, "step_intent", "once", `{}`)
+	add(t, s, task, 2, "step_completed", "once", `{}`)
+	add(t, s, task, 3, "step_intent", "ship", `{"undo":true}`)
+	startChild(t, s, task, 4, NewRun{})
+
+	// the fork can still undo what it took over
 	fork, err := s.Fork(ctx, id, 9, nil)
 	must(t, err)
-	equal(t, history(t, s, fork.ID), "[0:step_completed 1:step_failed]")
+	equal(t, history(t, s, fork.ID), "[0:step_completed 1:step_intent 1:step_completed 2:step_completed]")
+	k := claimOne(t, s)
+	equal(t, k.Run.ID, fork.ID)
+	_, err = s.Finish(ctx, fork.ID, k.Epoch, Result{Status: StatusContinued})
+	wantErr(t, err, ErrInvalidState)
+
+	refused := func() {
+		t.Helper()
+		_, err := s.Fork(ctx, id, 2, nil)
+		wantErr(t, err, ErrCompensated)
+		fork, err := s.Fork(ctx, id, 1, nil)
+		must(t, err)
+		equal(t, history(t, s, fork.ID), "[0:step_completed]")
+	}
+	must(t, cancel(s, id))
+	refused() // about to be undone
+	add(t, s, task, 0, "unwind_started", "", ``)
+	refused()
+	must(t, finish(s, id, task.Epoch, StatusCancelled, nil, nil))
+	refused()
+
+	// a child that the end of the source cancelled is not copied
+	sql(t, s, `UPDATE runs SET status = 'cancelled' WHERE status = 'queued'`)
+	task = running(t, s)
+	startChild(t, s, task, 0, NewRun{})
+	add(t, s, task, 1, "step_completed", "a", `{}`)
+	must(t, finish(s, task.Run.ID, task.Epoch, StatusDead, nil, nil))
+	equal(t, history(t, s, task.Run.ID), "[0:child_started 0:child_done 1:step_completed]")
+	fork, err = s.Fork(ctx, task.Run.ID, 9, nil)
+	must(t, err)
+	equal(t, history(t, s, fork.ID), "[1:step_completed]")
 }
 
 func TestUnwind(t *testing.T) {

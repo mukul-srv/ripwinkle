@@ -709,22 +709,25 @@ func mayContinue(ctx context.Context, tx pgx.Tx, r *Run) error {
 	if err != nil {
 		return err
 	}
+	if len(compensated(evs)) > 0 {
+		return fmt.Errorf("%w: continue with registered compensations", ErrInvalidState)
+	}
+	return nil
+}
+
+// compensated returns the positions of evs with a registered compensation.
+func compensated(evs []*Event) map[int]bool {
 	undo := map[int]bool{}
 	for _, e := range evs { // by position, then in write order
-		var d struct {
-			Undo bool `json:"undo"`
-		}
+		var d map[string]json.RawMessage
 		switch {
-		case e.Type == "step_intent" && json.Unmarshal(e.Data, &d) == nil && d.Undo:
+		case e.Type == "step_intent" && json.Unmarshal(e.Data, &d) == nil && string(d["undo"]) == "true":
 			undo[*e.Seq] = true
 		case e.Type == "step_failed":
 			delete(undo, *e.Seq)
 		}
 	}
-	if len(undo) > 0 {
-		return fmt.Errorf("%w: continue with registered compensations", ErrInvalidState)
-	}
-	return nil
+	return undo
 }
 
 // continueAsNew ends a locked run and creates its successor. max_depth does not

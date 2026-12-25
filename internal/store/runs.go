@@ -370,7 +370,9 @@ func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from *int) error 
 }
 
 // Fork starts a new run that keeps the terminal events of the source before
-// fromSeq. A nil input keeps the source input. Compensations are never copied.
+// fromSeq, and the intents that register their compensations. A nil input keeps
+// the source input. Compensations are never copied, and neither are the results
+// that they undid or are about to: that is ErrCompensated.
 func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.RawMessage) (fork *Run, err error) {
 	if fromSeq < 0 {
 		return nil, fmt.Errorf("%w: from_seq", ErrInvalid)
@@ -399,6 +401,32 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 		if err != nil {
 			return err
 		}
+		below := fromSeq
+		if r.UnwindAt != nil {
+			below = min(below, *r.UnwindAt)
+		}
+		copied := map[int]bool{}
+		for _, e := range evs {
+			if terminal(e.Type) && *e.Seq < below {
+				copied[*e.Seq] = true
+			}
+		}
+		cancelled, err := cascaded(ctx, tx, evs)
+		if err != nil {
+			return err
+		}
+		for _, seq := range cancelled {
+			delete(copied, seq)
+		}
+		undo := compensated(evs)
+		// a finished run can hold a cancel that came too late to undo anything
+		if r.UnwindAt != nil || r.CancelReason != nil && r.FinishedAt == nil {
+			for seq := range undo {
+				if copied[seq] {
+					return fmt.Errorf("%w: position %d", ErrCompensated, seq)
+				}
+			}
+		}
 		if fork, _, err = insertRun(ctx, tx, n, nil, nil); err != nil {
 			return err
 		}
@@ -406,12 +434,8 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 			map[string]any{"from_run_id": id, "from_seq": fromSeq}); err != nil {
 			return err
 		}
-		below := fromSeq
-		if r.UnwindAt != nil {
-			below = min(below, *r.UnwindAt)
-		}
 		for _, e := range evs {
-			if *e.Seq >= below || !terminal(e.Type) {
+			if !copied[*e.Seq] || !terminal(e.Type) && !(e.Type == "step_intent" && undo[*e.Seq]) {
 				continue
 			}
 			var data any
