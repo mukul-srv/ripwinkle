@@ -719,6 +719,9 @@ func (c *Context) settle(out any, err error) {
 		output, err = encode(out)
 	}
 	var next continueAsNew
+	if c.unwind != nil && errors.As(err, &next) {
+		err = c.continueAs(next.input, true) // the refusal that began the unwind
+	}
 	if c.unwind == nil {
 		compensate := slices.ContainsFunc(c.undos, c.needed)
 		if errors.As(err, &next) {

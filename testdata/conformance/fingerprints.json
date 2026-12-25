@@ -1,0 +1,21 @@
+[
+  {"kind":"step","name":"charge","input":{"b":1,"a":[true,null,"x"]},"fp":"d321d62ca11faa5043817122d3273bca7b8958a7c2b88cddb87acd7eaf009460"},
+  {"kind":"step","name":"charge","input":null,"fp":"b8ae3b54e5c6b887518815f1c74172a5869ea44f4dceaa8f3a05316c0d0f7715"},
+  {"kind":"step","name":"unicode é","input":{"1":5,"€":1,"\r":2,"😀":3,"דּ":4,"ö":6},"fp":"ee1fd560bcadad489cd9d5713be95572a5d836ff275e94d1c69d00a9d17c5080"},
+  {"kind":"step","name":"text","input":"<a href=\"x\">& \u0001\b\t\\/</a>","fp":"4586d584e3a8dbe5cfd89fdb452277a5e394656525ac261c06e47afc63f1d92b"},
+  {"kind":"step","name":"numbers","input":[0,-1,1.5,1e+21,1e-7,0.000001,123456789012,333333333.3333333,5e-324,100000000000000000000],"fp":"90184c6b3d17188e0181ca537f4c05737301d2daa476539a8fead403eddccf26"},
+  {"kind":"step","name":"empty","input":{"a":{},"b":[],"c":""},"fp":"07e5c03c5b50ce9729d4c863b14d28ad9f5a1a5f5c25d1cf946f476902fba6b6"},
+  {"kind":"http","name":"pay","input":{"method":"POST","url":"https://x.test/pay?a=1&b=2","headers":{"X-A":"1"},"body":"eyJhIjoxfQ=="},"fp":"0b9d27033cf574d5f48e0e5f8eaa423ec77cc115aa25cede9803461ac72ee96b"},
+  {"kind":"http","name":"get","input":{"method":"GET","url":"https://x.test/"},"fp":"62fb9ad010568886fe9573c02105312e82d3b3c69c9aa825cd51d791f4c0d3f7"},
+  {"kind":"sleep","name":"sleep","input":1500,"fp":"60901e83ff813d95afa0239eeeb45cd562251bf4497b5e350ea63d1ca38dafcf"},
+  {"kind":"sleep","name":"sleep","input":"2026-01-01T00:00:00Z","fp":"a86ff0cac00cbeb255080b19c3f4b4873e5d61df220acd2ae27d50921d5b6716"},
+  {"kind":"sleep","name":"sleep","input":"2026-01-01T00:00:00.12Z","fp":"b9a8cce3544cf71cbb1b5d014e53bd8a5919fd4756b474be158860cd09094bf8"},
+  {"kind":"signal","name":"approve","input":0,"fp":"e80ef9920f88e5ccb1da3f9cfbb48c7536bc5fe99fae2c34770ce5a13f5e144c"},
+  {"kind":"signal","name":"approve","input":60000,"fp":"9e03ee379f8fadc51e9a4a20ce16806e21d9e5815d6f02c9b38a1b0d9242f340"},
+  {"kind":"child","name":"ship","input":{"id":7},"fp":"981157140b7b6d37237eb06d0a8519659cd866f25d92d3d1a7a422d0e1eb6d95"},
+  {"kind":"marker","name":"now","input":null,"fp":"60cd876cb0bb766cda66197d6953a48ae5498596629555a2472938173a6c4f11"},
+  {"kind":"marker","name":"uuid","input":null,"fp":"90f91f5d52a79a514fbad551d80c7b17e6ff7386f8ccdcfa067694832c5ff10b"},
+  {"kind":"marker","name":"version:tax","input":null,"fp":"618d3d7d8b26d2638ec624ec3e477f39ba595c1d281e52e102be9fa71856f708"},
+  {"kind":"undo","name":"charge","input":"run-1:0:0:undo","fp":"da62c04b18ace71152b933fb13b677f943109db424be31fc4fb86a4c5d4c355b"},
+  {"kind":"sleep","name":"charge","input":"run-1:0:0:undo:1","fp":"2a004a87099ef3a600a7f1cecabb3797f43ed1baf7ec8fea80b507536efa7c58"}
+]
