@@ -12,14 +12,15 @@ import (
 func runPath(id, action string) string { return "/v1/runs/" + url.PathEscape(id) + "/" + action }
 
 // Retry runs a dead or blocked run again. A run whose deadline has passed needs
-// a new one, from now; 0 gives none.
+// a new one, from now; 0 gives none. It is sent only once, so that a repeat
+// cannot retry a run that has failed again.
 func (c *Client) Retry(ctx context.Context, id string, deadline time.Duration) (*Run, error) {
 	body := map[string]any{}
 	if deadline > 0 {
 		body["deadline_ms"] = millis(deadline)
 	}
 	run := &Run{}
-	if err := c.do(ctx, callTimeout, clientTries, "POST", runPath(id, "retry"), body, run); err != nil {
+	if err := c.do(ctx, callTimeout, 1, "POST", runPath(id, "retry"), body, run); err != nil {
 		return nil, err
 	}
 	return run, nil

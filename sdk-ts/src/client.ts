@@ -185,11 +185,12 @@ export class Client {
 
   /**
    * Runs a dead or blocked run again. A run whose deadline has passed needs a
-   * new one, in milliseconds from now.
+   * new one, in milliseconds from now. It is sent only once, so that a repeat
+   * cannot retry a run that has failed again.
    */
   async retry(id: string, options: { deadline?: number } = {}): Promise<Run> {
-    const body = { deadline_ms: options.deadline && millis(options.deadline) };
-    return this.do("POST", `/v1/runs/${encodeURIComponent(id)}/retry`, body, { reviver: exact });
+    const body = { deadline_ms: options.deadline !== undefined && options.deadline > 0 ? millis(options.deadline) : undefined };
+    return this.do("POST", `/v1/runs/${encodeURIComponent(id)}/retry`, body, { tries: 1, reviver: exact });
   }
 
   /**
