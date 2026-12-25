@@ -76,6 +76,7 @@ func TestMigrateWaitingFor(t *testing.T) {
 	must(t, s.Signal(ctx, woken, "a", nil, ""))
 
 	sql(t, s, `DROP FUNCTION runs_waiting_for CASCADE`)
+	sql(t, s, `DROP FUNCTION runs_dismissed_at CASCADE`)
 	sql(t, s, `ALTER TABLE runs DROP COLUMN waiting_for, DROP COLUMN dismissed_at`)
 	sql(t, s, `ALTER TABLE schedules DROP COLUMN paused`)
 	sql(t, s, `DROP INDEX runs_finished, runs_created, runs_by_worker, signals_run`)

@@ -561,3 +561,17 @@ func TestTracesKeepTheirPlace(t *testing.T) {
 		t.Fatalf("%d requests, want %d", n, store.EndedBatch+2)
 	}
 }
+
+func TestDismiss(t *testing.T) {
+	a := start(t, newStore(t), redisOff, Tokens{})
+	a.fails(404, "not_found", "POST", "/v1/runs/00000000-0000-0000-0000-000000000000/dismiss", nil)
+	id := a.create(obj{"workflow": "wf"})
+	a.fails(409, "invalid_state", "POST", "/v1/runs/"+id+"/dismiss", nil)
+	a.worker(a.claimOne("wf"), "finish", obj{"status": "dead"})
+	if run := a.do(200, "POST", "/v1/runs/"+id+"/dismiss", nil); run["status"] != "dead" || run["dismissed_at"] == nil {
+		t.Fatal(run)
+	}
+	if run := a.do(200, "POST", "/v1/runs/"+id+"/retry", nil); run["dismissed_at"] != nil {
+		t.Fatal(run)
+	}
+}

@@ -52,5 +52,5 @@ func (s *Store) TraceEvents(ctx context.Context, runID string) ([]*Event, error)
 	}
 	return collect[Event](ctx, s.pool, `SELECT id, run_id, epoch, seq, type, name,
 		CASE WHEN type = 'run_claimed' THEN data END AS data, '' AS fp, created_at
-		FROM events WHERE run_id = $1 ORDER BY id`, runID)
+		FROM events WHERE run_id = $1 AND type <> 'run_dismissed' ORDER BY id`, runID) // it would stretch the last claim
 }

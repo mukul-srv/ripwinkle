@@ -127,7 +127,8 @@ func TestPlans(t *testing.T) {
 	explain("overview: outbox", outboxQuery)
 	explain("workers", workersQuery)
 	explain("signals of a run", signalsQuery, waiting, 0, 20)
-	// last, as it changes the data: the cascades of one prune batch
+	// last, as they change the data: one prune batch and its cascades
+	explain("prune", pruneQuery, (7 * 24 * time.Hour).Milliseconds(), pruneBatch)
 	explain("delete 100 runs", `DELETE FROM runs WHERE id IN (SELECT id FROM runs WHERE status = 'succeeded' LIMIT 100)`)
 
 	t.Log("SUMMARY\n" + strings.Join(summary, "\n"))

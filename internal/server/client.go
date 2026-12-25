@@ -228,6 +228,19 @@ func (s *Server) retry(r *http.Request) (int, any, error) {
 	return http.StatusOK, run, err
 }
 
+func (s *Server) dismiss(r *http.Request) (int, any, error) {
+	if _, err := decode[struct{}](r); err != nil {
+		return 0, nil, err
+	}
+	id := r.PathValue("id")
+	if err := s.store.Dismiss(r.Context(), id); err != nil {
+		return 0, nil, err
+	}
+	s.changed(r.Context(), id)
+	run, err := s.store.GetRun(r.Context(), id)
+	return http.StatusOK, run, err
+}
+
 func (s *Server) fork(r *http.Request) (int, any, error) {
 	body, err := decode[struct {
 		FromSeq *int            `json:"from_seq"`

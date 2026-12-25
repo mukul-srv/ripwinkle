@@ -90,21 +90,28 @@ func (s *Store) ReapDeadlines(ctx context.Context) (int, error) {
 		func(tx pgx.Tx, r *Run) error { return requestCancel(ctx, tx, r, reasonDeadline, false) })
 }
 
-// Prune deletes one small batch of succeeded, cancelled and continued runs
-// older than Retention, never next to an unfinished parent or child, nor behind
-// a chain head that can still run, so that old IDs keep working. Call it until
-// it returns 0.
+// Prune deletes one small batch of succeeded, cancelled and continued runs that
+// ended more than Retention ago, and of dead runs dismissed that long ago. Never
+// next to an unfinished parent or child, nor behind a chain head that can still
+// run (a dead one can until its dismissal is that old), so that old IDs keep
+// working. Call it until it returns 0.
 func (s *Store) Prune(ctx context.Context) (int, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM runs WHERE id IN (
-			SELECT id FROM runs r WHERE status IN ('succeeded','cancelled','continued')
-			AND finished_at < clock_timestamp() - $1::bigint * interval '1 millisecond'
-			AND NOT EXISTS (SELECT 1 FROM runs p WHERE p.id = r.parent_id AND p.`+unfinished+`)
-			AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_id = r.id AND c.`+unfinished+`)
-			AND coalesce(first_id, id) NOT IN (SELECT first_id FROM runs WHERE first_id IS NOT NULL
-				AND (status = 'dead' OR `+unfinished+`))
-			LIMIT $2 FOR UPDATE SKIP LOCKED)`, s.Retention.Milliseconds(), pruneBatch)
+	tag, err := s.pool.Exec(ctx, pruneQuery, s.Retention.Milliseconds(), pruneBatch)
 	return int(tag.RowsAffected()), err
 }
+
+// now() and not clock_timestamp(): only a stable time can use an index. A run is
+// dismissed after it ended, so finished_at limits the dead ones too.
+const pruneQuery = `DELETE FROM runs WHERE id IN (
+	SELECT id FROM runs r WHERE finished_at < now() - $1::bigint * interval '1 millisecond'
+	AND (status IN ('succeeded','cancelled','continued')
+		OR status = 'dead' AND dismissed_at < now() - $1::bigint * interval '1 millisecond')
+	AND NOT EXISTS (SELECT 1 FROM runs p WHERE p.id = r.parent_id AND p.` + unfinished + `)
+	AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_id = r.id AND c.` + unfinished + `)
+	AND coalesce(first_id, id) NOT IN (SELECT first_id FROM runs WHERE first_id IS NOT NULL
+		AND (` + unfinished + ` OR status = 'dead'
+			AND (dismissed_at IS NULL OR dismissed_at >= now() - $1::bigint * interval '1 millisecond')))
+	LIMIT $2 FOR UPDATE SKIP LOCKED)`
 
 // PruneContinued removes the events of one small batch of continued runs older
 // than Retention and keeps their rows, so that a chain that never ends does not

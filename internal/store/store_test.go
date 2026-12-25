@@ -17,6 +17,7 @@ func TestMigrateIsSafeConcurrently(t *testing.T) {
 	sql(t, s, `DROP FUNCTION new_run_id`)
 	sql(t, s, `DROP FUNCTION runs_sort_at`)
 	sql(t, s, `DROP FUNCTION runs_waiting_for`)
+	sql(t, s, `DROP FUNCTION runs_dismissed_at`)
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {

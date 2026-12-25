@@ -480,6 +480,33 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 	})
 }
 
+// Dismiss takes a dead run out of the counts of what needs action and lets Prune
+// delete it Retention later. Retry still works until then. A second call changes
+// nothing, so it does not start the time again.
+func (s *Store) Dismiss(ctx context.Context, id string) error {
+	s, err := s.home(id)
+	if err != nil {
+		return err
+	}
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		r, err := lockRun(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if r.Status != StatusDead {
+			return fmt.Errorf("%w: dismiss a %s run", ErrInvalidState, r.Status)
+		}
+		if r.DismissedAt != nil {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runs SET dismissed_at = clock_timestamp() WHERE id = $1`, id); err != nil {
+			return err
+		}
+		_, err = addEvent(ctx, tx, r, nil, "run_dismissed", "", "", struct{}{})
+		return err
+	})
+}
+
 // reset covers the positions in seqs and, unless from is nil, those at or after
 // it, and frees the signals consumed there. Without from no generation changes:
 // a step in flight that left no event must keep its key.

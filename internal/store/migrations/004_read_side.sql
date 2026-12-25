@@ -12,6 +12,15 @@ END $$;
 CREATE TRIGGER runs_waiting_for BEFORE UPDATE OF status ON runs
     FOR EACH ROW WHEN (NEW.status <> 'waiting') EXECUTE FUNCTION runs_waiting_for();
 
+-- only a dead run stays dismissed: a retry, also by an older server, brings it back
+CREATE FUNCTION runs_dismissed_at() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.dismissed_at := NULL;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER runs_dismissed_at BEFORE UPDATE OF status ON runs
+    FOR EACH ROW WHEN (NEW.status <> 'dead') EXECUTE FUNCTION runs_dismissed_at();
+
 -- Runs that wait now: the open signal waits of their live history with no signal
 -- to consume. A run with a cancel that has not unwound yet completes no wait, and
 -- positions below an unwind are never completed.

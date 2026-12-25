@@ -97,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /v1/runs/{id}/cancel", admin, s.cancel)
 	route("POST /v1/runs/{id}/retry", admin, s.retry)
 	route("POST /v1/runs/{id}/fork", admin, s.fork)
+	route("POST /v1/runs/{id}/dismiss", admin, s.dismiss)
 	route("GET /v1/runs/{id}/signals", read, s.signals)
 	route("POST /v1/runs/{id}/signals", admin, s.signal)
 	route("GET /v1/queues", read, s.listQueues)
