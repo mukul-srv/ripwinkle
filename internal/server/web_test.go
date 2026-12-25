@@ -1,8 +1,10 @@
 package server
 
 import (
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 )
@@ -14,20 +16,36 @@ func TestDashboardAssets(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
-	for path, kind := range map[string]string{"/": "text/html", "/app.js": "text/javascript", "/style.css": "text/css"} {
-		w := get(path)
-		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
-			t.Errorf("%s: %d %q, %d bytes", path, w.Code, w.Header().Get("Content-Type"), w.Body.Len())
+	kinds := map[string]string{".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+	files := 0
+	err := fs.WalkDir(web, "web", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		files++
+		url := strings.TrimPrefix(file, "web")
+		if url == "/index.html" {
+			url = "/"
+		}
+		w := get(url)
+		kind, known := kinds[path.Ext(file)]
+		if !known || w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) || w.Body.Len() == 0 {
+			t.Errorf("%s: %d %q, %d bytes", url, w.Code, w.Header().Get("Content-Type"), w.Body.Len())
 		}
 		if got := w.Header().Get("Content-Security-Policy"); got != csp {
-			t.Errorf("%s: CSP %q", path, got)
+			t.Errorf("%s: CSP %q", url, got)
 		}
 		// run data must only ever become text
-		for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval("} {
+		for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "createContextualFragment",
+			"parseFromString", "setHTML", "srcdoc", "document.write", "eval(", "new Function"} {
 			if strings.Contains(w.Body.String(), sink) {
-				t.Errorf("%s uses %s", path, sink)
+				t.Errorf("%s uses %s", url, sink)
 			}
 		}
+		return nil
+	})
+	if err != nil || files == 0 {
+		t.Fatalf("%d files, %v", files, err)
 	}
 	if w := get("/nothing"); w.Code != http.StatusNotFound {
 		t.Errorf("/nothing: %d", w.Code)
