@@ -14,7 +14,8 @@ export const ACTIONS = {
 
 export function askDeadline() {
   const minutes = Number(prompt('The deadline has passed. New deadline in minutes from now:'));
-  return minutes > 0 ? Math.round(minutes * 60000) : 0;
+  const ms = Math.round(minutes * 60000);
+  return ms > 0 && Number.isFinite(ms) ? ms : 0;
 }
 
 const post = (id, what, body = '{}') => api(runPath(id, '/' + what), 'POST', body);

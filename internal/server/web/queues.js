@@ -1,6 +1,6 @@
 // The limits of each queue, with what is on it now.
 
-import { api, canWrite } from './api.js';
+import { api, canWrite, rounded } from './api.js';
 import { act, alive, command, h, heading, loading, main, say, serial, startCommand, sync } from './dom.js';
 import { queueNumbers } from './overview.js';
 
@@ -18,7 +18,8 @@ function queueForm(name) {
   // defaultValue is what the server had: what differs from it was changed here
   state.fill = (q) => {
     for (const [field, , el] of inputs) {
-      const value = String(q[field] ?? '');
+      // a number past 2^53 arrives as JSON.rawJSON, which has no toString
+      const value = String(q[field]?.rawJSON ?? q[field] ?? '');
       if (el.value !== value) el.value = value;
       el.defaultValue = value;
     }
@@ -34,11 +35,13 @@ function queueForm(name) {
       void act(e.submitter || paused, async () => {
         // the whole configuration is replaced: what was not changed here keeps
         // its value on the server now
-        const fresh = (await api('/v1/queues')).queues.find((q) => q.name === name) || {};
+        const answer = await api('/v1/queues');
+        if (rounded.has(answer)) throw new Error('A limit is too large for this browser to keep exact. Use the API to change it.');
+        const fresh = answer.queues.find((q) => q.name === name) || {};
         const body = { paused: paused.checked === paused.defaultChecked ? fresh.paused : paused.checked };
         for (const [field, , el] of inputs) {
-          const value = el.value === el.defaultValue ? fresh[field] ?? '' : el.value;
-          if (value !== '') body[field] = Number(value);
+          const value = el.value === el.defaultValue ? fresh[field] : el.value === '' ? null : Number(el.value);
+          if (value != null) body[field] = value;
         }
         await api('/v1/queues/' + encodeURIComponent(name), 'PUT', JSON.stringify(body));
         state.dirty = false;
