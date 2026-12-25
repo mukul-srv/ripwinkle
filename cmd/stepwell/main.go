@@ -1,11 +1,18 @@
 // Command stepwell runs the workflow engine.
 //
-//	stepwell serve   [-addr host:port] [-dsn url] [-redis url]
+//	stepwell serve   [-addr host:port] [-dsn url] [-redis url] [gateway flags]
+//	stepwell gateway [-dsn url] [-redis url] [gateway flags]
 //	stepwell migrate [-dsn url]
 //
-// The flags default to STEPWELL_ADDR, STEPWELL_DSN and STEPWELL_REDIS. Tokens
-// come from the environment only: STEPWELL_ADMIN_TOKEN, STEPWELL_WORKER_TOKEN
-// and STEPWELL_READ_TOKEN.
+// The gateway makes the HTTP calls of workflows. It runs inside serve if there
+// are allowed hosts, or alone. Its flags are -http-allow, -http-private and
+// -spool.
+//
+// The flags default to STEPWELL_ADDR, STEPWELL_DSN, STEPWELL_REDIS,
+// STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE and STEPWELL_SPOOL. Tokens come
+// from the environment only: STEPWELL_ADMIN_TOKEN, STEPWELL_WORKER_TOKEN and
+// STEPWELL_READ_TOKEN. So do the secrets of HTTP calls: {{secret:NAME}} is the
+// value of STEPWELL_SECRET_NAME.
 package main
 
 import (
@@ -20,11 +27,13 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mukul-srv/stepwell/internal/gateway"
 	"github.com/mukul-srv/stepwell/internal/server"
 	"github.com/mukul-srv/stepwell/internal/store"
 	"github.com/mukul-srv/stepwell/internal/wake"
@@ -33,6 +42,7 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	context.AfterFunc(ctx, stop) // a second signal kills
 	if err := run(ctx, os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "stepwell:", err)
 		os.Exit(1)
@@ -40,15 +50,23 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) == 0 || args[0] != "serve" && args[0] != "migrate" {
-		return errors.New("usage: stepwell serve|migrate [flags]")
+	if len(args) == 0 || args[0] != "serve" && args[0] != "gateway" && args[0] != "migrate" {
+		return errors.New("usage: stepwell serve|gateway|migrate [flags]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	dsn := flags.String("dsn", "", "Postgres URL (STEPWELL_DSN)")
-	var addr, redis *string
+	var addr, redis, allow, private, spool string
 	if args[0] == "serve" {
-		addr = flags.String("addr", "", "listen address (STEPWELL_ADDR, default 127.0.0.1:7233)")
-		redis = flags.String("redis", "", "Redis URL, optional (STEPWELL_REDIS)")
+		flags.StringVar(&addr, "addr", "", "listen address (STEPWELL_ADDR, default 127.0.0.1:7233)")
+	}
+	if args[0] != "migrate" {
+		flags.StringVar(&redis, "redis", "", "Redis URL, optional (STEPWELL_REDIS)")
+		flags.StringVar(&allow, "http-allow", "", "hosts that HTTP calls may reach: host, *.host or host:port, "+
+			"comma-separated (STEPWELL_HTTP_ALLOW)")
+		flags.StringVar(&private, "http-private", "", "CIDRs of non-public addresses that HTTP calls may reach, "+
+			"comma-separated (STEPWELL_HTTP_PRIVATE)")
+		flags.StringVar(&spool, "spool", "", "directory for HTTP results while Postgres is down; keep it across "+
+			"restarts (STEPWELL_SPOOL, default stepwell-spool)")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -57,6 +75,12 @@ func run(ctx context.Context, args []string) error {
 	*dsn = cmp.Or(*dsn, os.Getenv("STEPWELL_DSN"))
 	if *dsn == "" {
 		return errors.New("set -dsn or STEPWELL_DSN")
+	}
+	calls, err := gateway.ParseConfig(cmp.Or(allow, os.Getenv("STEPWELL_HTTP_ALLOW")),
+		cmp.Or(private, os.Getenv("STEPWELL_HTTP_PRIVATE")),
+		cmp.Or(spool, os.Getenv("STEPWELL_SPOOL"), "stepwell-spool"))
+	if err != nil {
+		return err
 	}
 	config, err := pgxpool.ParseConfig(*dsn)
 	if err != nil {
@@ -74,14 +98,32 @@ func run(ctx context.Context, args []string) error {
 	if err := store.Migrate(ctx, pool); err != nil {
 		return err
 	}
-	if args[0] == "migrate" {
+	redis = cmp.Or(redis, os.Getenv("STEPWELL_REDIS"))
+	switch args[0] {
+	case "migrate":
 		return nil
+	case "gateway":
+		return runGateway(ctx, store.New(pool), redis, calls)
 	}
-	return serve(ctx, store.New(pool), cmp.Or(*addr, os.Getenv("STEPWELL_ADDR"), "127.0.0.1:7233"),
-		cmp.Or(*redis, os.Getenv("STEPWELL_REDIS")))
+	return serve(ctx, store.New(pool), cmp.Or(addr, os.Getenv("STEPWELL_ADDR"), "127.0.0.1:7233"), redis, calls)
 }
 
-func serve(ctx context.Context, st *store.Store, addr, redisURL string) error {
+func runGateway(ctx context.Context, st *store.Store, redisURL string, calls gateway.Config) error {
+	bus, err := wake.New(redisURL)
+	if err != nil {
+		return err
+	}
+	g, err := gateway.New(st, bus, calls, slog.Default())
+	if err != nil {
+		return err
+	}
+	go bus.Run(ctx)
+	slog.Info("gateway running", "hosts", calls.Allow)
+	g.Run(ctx)
+	return nil
+}
+
+func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls gateway.Config) error {
 	log := slog.Default()
 	tokens := server.Tokens{Admin: os.Getenv("STEPWELL_ADMIN_TOKEN"), Worker: os.Getenv("STEPWELL_WORKER_TOKEN"),
 		Read: os.Getenv("STEPWELL_READ_TOKEN")}
@@ -103,6 +145,14 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string) error {
 	if err != nil {
 		return err
 	}
+	var calling *gateway.Gateway
+	if len(calls.Allow) > 0 {
+		if calling, err = gateway.New(st, bus, calls, log); err != nil {
+			return err
+		}
+	} else {
+		log.Info("no allowed hosts: HTTP calls wait for another gateway")
+	}
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
@@ -112,11 +162,11 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string) error {
 		ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	loops := make(chan struct{})
-	go func() {
-		api.Run(ctx)
-		close(loops)
-	}()
+	var loops sync.WaitGroup
+	loops.Go(func() { api.Run(ctx) })
+	if calling != nil {
+		loops.Go(func() { calling.Run(ctx) })
+	}
 	failed := make(chan error, 1)
 	go func() { failed <- web.Serve(listener) }()
 	log.Info("listening", "addr", listener.Addr().String())
@@ -128,6 +178,6 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string) error {
 		defer done()
 		err = web.Shutdown(grace)
 	}
-	<-loops
+	loops.Wait()
 	return err
 }
