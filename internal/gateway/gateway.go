@@ -54,22 +54,31 @@ func New(st *store.Store, bus *wake.Bus, config Config, log *slog.Logger) (*Gate
 func (g *Gateway) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	messages, unsubscribe := g.bus.Subscribe()
-	defer unsubscribe()
-
 	// the spool goes first, or the reaper could call an answered call unknown
 	for _, e := range g.spooled() {
 		if !g.settle(e) {
 			wg.Go(func() { g.deliver(ctx, e) })
 		}
 	}
+	for _, st := range g.store.Shards() {
+		wg.Go(func() { g.serve(ctx, st) })
+	}
+}
+
+// serve makes the calls of one shard. The limits hold for each shard, so that
+// one that is down keeps no place from the others.
+func (g *Gateway) serve(ctx context.Context, st *store.Store) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	messages, unsubscribe := g.bus.Subscribe()
+	defer unsubscribe()
 	wg.Go(func() {
 		// Well under 10 s apart, or the store takes the pause for an outage.
 		tick := time.NewTicker(2 * time.Second)
 		defer tick.Stop()
 		for {
 			c, cancel := context.WithTimeout(ctx, time.Minute)
-			runs, err := g.store.ReapCalls(c)
+			runs, err := st.ReapCalls(c)
 			cancel()
 			for _, r := range runs {
 				g.announce(r)
@@ -100,7 +109,7 @@ func (g *Gateway) Run(ctx context.Context) {
 			mu.Lock()
 			now := maps.Clone(busy)
 			mu.Unlock()
-			calls, err = g.store.ClaimCalls(c, g.id, free, perHost, now)
+			calls, err = st.ClaimCalls(c, g.id, free, perHost, now)
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				g.log.Warn("gateway: claim calls", "error", err)
