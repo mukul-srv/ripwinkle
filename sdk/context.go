@@ -47,16 +47,28 @@ type task struct {
 	Events  []event `json:"events"`
 	Resets  []int   `json:"resets"`
 	Next    string  `json:"next"`
+
+	ResetPositions []resetPosition `json:"reset_positions"`
 }
 
-// position is one command of the live history or of this replay.
+type resetPosition struct {
+	Seq int    `json:"seq"`
+	FP  string `json:"fp"`
+}
+
+// position is one command of the live history or of this replay. One that is
+// neither used nor started was reset by a retry and waits for its command.
 type position struct {
 	seq      int
+	id       int64 // of its first event
+	next     int   // where a retry begins again if it failed; 0 until the function knows
 	name, fp string
 	used     bool // by a command of this replay
 	started  bool // has events
 	readOnly bool
 	intent   bool // its effect may have happened
+	undo     bool // the intent registers a compensation
+	unsure   bool // a failed attempt may have had its effect
 	attempt  int  // the last failed one
 	wait     *time.Time
 	child    string
@@ -94,6 +106,8 @@ type Context struct {
 	ended  bool // the server has been told how this claim ends, or the lease is lost
 	inStep bool
 	issued []*position // by the commands, in the order of the calls
+	// new commands that took the place of a reset one
+	replaced int
 	// refused: the function has seen an error that is not in the history
 	refused bool
 
@@ -197,6 +211,12 @@ func protect(log *slog.Logger, f func() (any, error)) (v any, err error) {
 func (c *Context) load() {
 	events := c.task.Events
 	c.task.Events = nil
+	for _, r := range c.task.ResetPositions {
+		for len(c.pos) <= r.Seq {
+			c.pos = append(c.pos, nil)
+		}
+		c.pos[r.Seq] = &position{seq: r.Seq, fp: r.FP}
+	}
 	for next := c.task.Next; ; {
 		for _, e := range events {
 			c.apply(e)
@@ -229,6 +249,11 @@ func (c *Context) apply(e event) {
 		if e.Type == "unwind_started" {
 			c.unwind = &unwind{}
 			_ = json.Unmarshal(e.Data, c.unwind)
+			for i, p := range c.pos {
+				if p != nil && !p.used && !p.started { // nothing runs there again
+					c.pos[i] = nil
+				}
+			}
 			for len(c.pos) < c.unwind.AtSeq {
 				c.pos = append(c.pos, nil)
 			}
@@ -241,10 +266,12 @@ func (c *Context) apply(e event) {
 	}
 	p := c.pos[seq]
 	if p == nil {
-		p = &position{seq: seq, name: e.Name, fp: e.FP}
+		p = &position{seq: seq}
 		c.pos[seq] = p
 	}
-	p.started = true
+	if !p.started {
+		p.started, p.id, p.name, p.fp = true, e.ID, e.Name, e.FP
+	}
 	var d struct {
 		Attempt   int        `json:"attempt"`
 		ReadOnly  bool       `json:"read_only"`
@@ -252,14 +279,17 @@ func (c *Context) apply(e event) {
 		WakeAt    *time.Time `json:"wake_at"`
 		TimeoutAt *time.Time `json:"timeout_at"`
 		Child     string     `json:"child_run_id"`
+		Undo      bool       `json:"undo"`
+		Error     Error      `json:"error"`
 	}
 	_ = json.Unmarshal(e.Data, &d)
 	p.readOnly = p.readOnly || d.ReadOnly
 	switch e.Type {
 	case "step_intent":
-		p.intent = true
+		p.intent, p.undo = true, p.undo || d.Undo
 	case "step_attempt_failed":
 		p.attempt, p.wait = d.Attempt, d.RetryAt
+		p.unsure = p.unsure || d.Error.Code == ErrOutcomeUnknown.Code
 	case "sleep_started":
 		p.wait = d.WakeAt
 	case "signal_waiting":
@@ -308,7 +338,9 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		end = c.unwind.AtSeq
 	}
 	fp, gap, first := fingerprint(kind, name, input), -1, (*position)(nil)
-	effects := false
+	// reset positions so far that no new command has replaced
+	spare := -c.replaced
+	effects, replace := false, false
 	for seq := from; seq < end; seq++ {
 		p := c.pos[seq]
 		switch {
@@ -327,26 +359,35 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 					"command", kind, "name", name, "position", seq)
 			}
 			p.used = true
+			if !p.started {
+				p.name, p.readOnly = name, readOnly
+			}
 			c.issued = append(c.issued, p)
 			return p
-		default:
+		case p.started:
 			if first == nil {
 				first = p
 			}
-			effects = effects || !p.readOnly
+			if !p.readOnly {
+				effects, replace = true, spare > 0
+			}
+		default:
+			spare++
 		}
 	}
 	if c.unwind != nil && !undoing {
 		return nil
 	}
 	if gap < 0 && effects && !readOnly {
-		c.mu.Unlock()
-		defer c.mu.Lock()
-		c.block(fmt.Sprintf("position %d of the history is %q, but the workflow issues %s %q or has given it another input",
-			first.seq, first.name, kind, name))
+		if !replace {
+			c.mu.Unlock()
+			defer c.mu.Lock()
+			c.block(fmt.Sprintf("position %d of the history is %q, but the workflow issues %s %q or has given it another input",
+				first.seq, first.name, kind, name))
+		}
+		c.replaced++
 	}
-	// A gap is a position that a retry reset, or a branch of Parallel that has
-	// not recorded anything: this is that command again, with the same key.
+	// A gap never had an event, so no effect can have used its key.
 	p := &position{seq: gap, name: name, fp: fp, readOnly: readOnly, used: true}
 	if gap < 0 {
 		p.seq = len(c.pos)
@@ -361,7 +402,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 // unused returns a recorded command with effects that no command has taken.
 func (c *Context) unused() *position {
 	for _, p := range c.pos {
-		if p != nil && !p.used && !p.readOnly && (c.unwind == nil || p.seq < c.unwind.AtSeq) {
+		if p != nil && p.started && !p.used && !p.readOnly && (c.unwind == nil || p.seq < c.unwind.AtSeq) {
 			return p
 		}
 	}
@@ -396,7 +437,12 @@ func (c *Context) value(p *position) (json.RawMessage, error) {
 		return nil, err
 	}
 	fail := func(code string) error {
-		f := &Error{Step: p.name, Code: code, seq: p.seq, next: p.seq + 1}
+		if p.next == 0 { // a retry keeps all that was issued before the function saw this
+			for _, q := range c.issued {
+				p.next = max(p.next, q.seq+1)
+			}
+		}
+		f := &Error{Step: p.name, Code: code, seq: p.seq, next: p.next}
 		if d.Error != nil {
 			f.Message = d.Error.Message
 			if code == "" {
@@ -459,15 +505,50 @@ func (c *Context) post(call string, body object, out any) error {
 	return c.client.do(c.ctx, callTimeout, forever, "POST", "/v1/worker/runs/"+c.task.Run.ID+"/"+call, body, out)
 }
 
+// maxAppend is well below the request limit of the server, 8 MiB.
+const maxAppend = 4 << 20
+
 // append stores events, after the results that wait in the buffer. No effect
-// may start before that: it could depend on one of them.
+// may start before that: it could depend on one of them. So results that the
+// server refuses stay in the buffer, and the next append fails too.
 func (c *Context) append(events ...event) error {
 	c.writing.Lock()
 	defer c.writing.Unlock()
-	c.mu.Lock()
-	events = slices.Concat(c.buffer, events)
-	c.buffer, c.buffered = nil, 0
-	c.mu.Unlock()
+	for {
+		c.mu.Lock()
+		n, size, bytes := 0, 0, 0
+		for ; n < len(c.buffer) && size < maxAppend-maxPayload; n++ {
+			bytes += len(c.buffer[n].Data)
+			size += len(c.buffer[n].Data) + len(c.buffer[n].Name) + 200 // the other fields
+		}
+		last := n == len(c.buffer)
+		part := slices.Clone(c.buffer[:n])
+		c.mu.Unlock()
+		if last {
+			part = append(part, events...)
+		}
+		if err := c.store(part); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		c.buffer, c.buffered = c.buffer[n:], c.buffered-bytes
+		c.mu.Unlock()
+		if last {
+			return nil
+		}
+	}
+}
+
+// record stores the outcome of an effect. The buffer can only hold results of
+// steps beside it, and a refusal of those must not lose this one.
+func (c *Context) record(e event) error {
+	c.writing.Lock()
+	defer c.writing.Unlock()
+	return c.store([]event{e})
+}
+
+// store is for append and record.
+func (c *Context) store(events []event) error {
 	if len(events) == 0 {
 		return nil
 	}
@@ -594,6 +675,14 @@ func (c *Context) startUnwind() {
 	}
 	raw, _ := json.Marshal(object{"seen": seen})
 	err := c.append(event{Type: "unwind_started", Data: raw})
+	if code := apiCode(err); code == "history_full" || code == "too_large" {
+		// the undo must not wait for results that no recorded effect depends on
+		c.mu.Lock()
+		c.buffer, c.buffered = nil, 0
+		c.mu.Unlock()
+		c.refused = true
+		err = c.append(event{Type: "unwind_started", Data: raw})
+	}
 	if apiCode(err) == "invalid_state" { // an HTTP call is on the wire
 		c.suspend(nil)
 	}
@@ -790,7 +879,7 @@ func (c *Context) Version(change string) bool {
 		end = c.unwind.AtSeq
 	}
 	for _, p := range c.pos[c.low:end] {
-		if p != nil && !p.used {
+		if p != nil && p.started && !p.used {
 			if p.fp != fp {
 				return false
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 	"unicode/utf8"
 )
@@ -128,6 +129,44 @@ func (c *Context) http(name string, r Request, o options, undoKey string) (json.
 		c.suspend(nil)
 	}
 	return c.value(p)
+}
+
+// undoByHTTP makes the call that compensates a step. An answer other than 2xx is
+// a failed attempt. Only a call with a key is safe to repeat after one.
+func (c *Context) undoByHTTP(u undo, r Request, o options) error {
+	for n := 1; ; n++ {
+		if _, err := c.http(u.name, r, o, u.key); err != nil {
+			return err
+		}
+		var d struct {
+			Outcome string `json:"outcome"`
+			Status  int    `json:"status"`
+		}
+		if err := json.Unmarshal(c.issued[len(c.issued)-1].done.Data, &d); err != nil {
+			return err
+		}
+		if d.Outcome != "answered" || d.Status/100 == 2 {
+			return nil
+		}
+		if o.keyHeader == "" || n >= o.retry.attempts() {
+			return &Error{Code: "http_status", Message: fmt.Sprintf("the answer has status %d", d.Status)}
+		}
+		raw, err := encode(fmt.Sprintf("%s:%d", u.key, n))
+		if err != nil {
+			return err
+		}
+		p := c.take("sleep", u.name, raw, false, true)
+		if c.result(p) != nil {
+			continue
+		}
+		c.checkpoint()
+		if !p.started {
+			if err := c.check(c.append(newEvent(p, "sleep_started", object{"delay_ms": millis(o.retry.delay(n))}))); err != nil {
+				return err
+			}
+		}
+		c.suspend(p.wait)
+	}
 }
 
 // lookUp runs the check of a call whose outcome is unknown. It is tried again

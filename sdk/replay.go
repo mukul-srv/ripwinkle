@@ -181,7 +181,7 @@ func Replay[I, O any](h *History, fn func(*Context, I) (O, error)) error {
 	var t task
 	t.Run.ID, t.Run.Workflow, t.Run.Input = h.Run.ID, h.Run.Workflow, h.Run.Input
 	t.LeaseMS = time.Hour.Milliseconds()
-	live := []event{}
+	live, reset := []event{}, map[int]string{}
 	for _, e := range h.Events {
 		if e.Type != "reset" {
 			live = append(live, e)
@@ -198,8 +198,20 @@ func Replay[I, O any](h *History, fn func(*Context, I) (O, error)) error {
 			t.Resets = append(t.Resets, *r.From)
 		}
 		live = slices.DeleteFunc(live, func(e event) bool {
-			return e.Seq != nil && (slices.Contains(r.Seqs, *e.Seq) || r.From != nil && *e.Seq >= *r.From)
+			gone := e.Seq != nil && (slices.Contains(r.Seqs, *e.Seq) || r.From != nil && *e.Seq >= *r.From)
+			if gone {
+				reset[*e.Seq] = e.FP
+			}
+			return gone
 		})
+	}
+	for _, e := range live {
+		if e.Seq != nil {
+			delete(reset, *e.Seq)
+		}
+	}
+	for seq, fp := range reset {
+		t.ResetPositions = append(t.ResetPositions, resetPosition{seq, fp})
 	}
 	c := newReplay(t, live)
 	if !c.rerun(context.Background(), adapt(fn)) {

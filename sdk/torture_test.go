@@ -56,7 +56,7 @@ func TestTortureFindsRepeatedEffect(t *testing.T) {
 			return Step(c, "take", "", func(context.Context, string) (int64, error) { return stock.Add(-1), nil })
 		}, "", TortureOptions{Started: func(string) { stock.Store(10) }})
 	}()
-	if !strings.Contains(f.message, "before call 2: events") || !strings.Contains(f.message, "succeeded 8") {
+	if !strings.Contains(f.message, "before call 3: events") || !strings.Contains(f.message, "succeeded 8") {
 		t.Errorf("message %q", f.message)
 	}
 }

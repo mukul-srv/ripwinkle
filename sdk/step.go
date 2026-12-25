@@ -1,12 +1,14 @@
 package stepwell
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -88,7 +90,8 @@ func WithCheck[O any](check func(context.Context) (O, bool, error)) Option {
 
 // WithCompensation undoes the step if the run later fails or is cancelled. The
 // result is nil if the outcome is not known, so undo must accept that there is
-// nothing to undo. In undo, Key returns a key of its own.
+// nothing to undo. In undo, Key returns a key of its own, and StepKey that of
+// the step.
 func WithCompensation[O any](undo func(ctx context.Context, result *O) error) Option {
 	return func(o *options) {
 		o.undo = func(ctx context.Context, raw json.RawMessage) error {
@@ -102,7 +105,8 @@ func WithCompensation[O any](undo func(ctx context.Context, result *O) error) Op
 }
 
 // WithHTTPCompensation is WithCompensation by a call of the engine, with the
-// options of an HTTPStep.
+// options of an HTTPStep. An answer other than 2xx is a failure. With WithKey
+// the call is then made again, as WithRetry says.
 func WithHTTPCompensation[O any](undo func(result *O) Request, opts ...Option) Option {
 	return func(o *options) {
 		o.undoHTTP = func(raw json.RawMessage) (Request, []Option, error) {
@@ -138,6 +142,11 @@ func Key(ctx context.Context) string {
 	key, _ := ctx.Value(keyOf{}).(string)
 	return key
 }
+
+// StepKey returns the key of the step, also in its compensation. The step may
+// still be on its way to another system when its compensation runs, so undo what
+// has this key there, or keep it out.
+func StepKey(ctx context.Context) string { return strings.TrimSuffix(Key(ctx), ":undo") }
 
 // Call is a step for Parallel.
 type Call struct {
@@ -181,22 +190,17 @@ func Step[I, O any](c *Context, name string, input I, fn func(context.Context, I
 // shortcut: a failed step is tried again only when its siblings have returned;
 // retry in the process if long siblings make that too late
 func Parallel(c *Context, calls ...*Call) error {
-	c.runSteps(calls, false)
-	next := 0
-	for _, s := range calls {
-		if s.pos != nil {
-			next = max(next, s.pos.seq+1)
-		}
+	calls = slices.Clone(calls)
+	for i, s := range calls { // each use of a Call is a step of its own
+		use := *s
+		calls[i] = &use
 	}
+	c.runSteps(calls, false)
 	errs := make([]error, len(calls))
 	for i, s := range calls {
 		raw, err := json.RawMessage(nil), s.err
 		if err == nil {
 			raw, err = c.value(s.pos)
-		}
-		var e *Error
-		if errors.As(err, &e) && e.next > 0 {
-			e.next = next // a retry keeps the siblings
 		}
 		if err == nil {
 			err = s.set(raw)
@@ -246,9 +250,9 @@ func (c *Context) runSteps(calls []*Call, undoing bool) {
 			continue
 		}
 		effects = true
-		// Branches record that they exist, or a crash could give their
-		// positions, and so their keys, to other branches.
-		if !s.pos.intent && !undoing && (len(calls) > 1 || s.opts.atMostOnce || s.opts.check != nil || s.opts.compensated()) {
+		// Without it a crash could give the position, and so the key, to
+		// another step, and a full history would refuse the result.
+		if !undoing && (!s.pos.intent || s.opts.compensated() && !s.pos.undo) {
 			data := object{}
 			if s.opts.compensated() {
 				data["undo"] = true
@@ -312,7 +316,7 @@ func (c *Context) attempt(ctx context.Context, s *Call) error {
 	attempt := s.pos.attempt + 1
 	started := c.now()
 	if s.repeated && s.opts.atMostOnce {
-		return c.append(newEvent(s.pos, "step_failed", object{"error": ErrOutcomeUnknown, "attempt": attempt}))
+		return c.record(newEvent(s.pos, "step_failed", object{"error": ErrOutcomeUnknown, "attempt": attempt}))
 	}
 	timeout := s.opts.timeout
 	if timeout <= 0 {
@@ -339,23 +343,25 @@ func (c *Context) attempt(ctx context.Context, s *Call) error {
 			data["read_only"] = true
 			return c.later(newEvent(s.pos, "step_completed", data))
 		}
-		return c.append(newEvent(s.pos, "step_completed", data))
+		return c.record(newEvent(s.pos, "step_completed", data))
 	}
 	if ctx.Err() != nil && !errors.As(err, new(permanent)) {
 		return nil // interrupted, so the outcome is open
 	}
-	data := object{"error": failure(err), "attempt": attempt}
+	failed, final := failure(err), errors.As(err, new(permanent))
+	if (s.opts.atMostOnce || s.opts.compensated()) &&
+		(errors.Is(err, context.DeadlineExceeded) || limited.Err() != nil && !final) {
+		failed.Code = ErrOutcomeUnknown.Code
+	}
+	data := object{"error": failed, "attempt": attempt}
 	if s.opts.readOnly {
 		data["read_only"] = true
 	}
-	if s.opts.atMostOnce || attempt >= s.opts.retry.attempts() || errors.As(err, new(permanent)) {
-		if s.opts.atMostOnce && errors.Is(err, context.DeadlineExceeded) {
-			data["error"] = &Error{Code: ErrOutcomeUnknown.Code, Message: err.Error()}
-		}
-		return c.append(newEvent(s.pos, "step_failed", data))
+	if s.opts.atMostOnce || final || attempt >= s.opts.retry.attempts() {
+		return c.record(newEvent(s.pos, "step_failed", data))
 	}
 	data["retry_delay_ms"] = millis(s.opts.retry.delay(attempt))
-	return c.append(newEvent(s.pos, "step_attempt_failed", data))
+	return c.record(newEvent(s.pos, "step_attempt_failed", data))
 }
 
 // undo is a registered compensation.
@@ -375,7 +381,8 @@ func (c *Context) needed(u undo) bool {
 	switch e.Type {
 	case "step_failed":
 		_, err := c.value(u.pos)
-		return errors.Is(err, ErrOutcomeUnknown) || errors.Is(err, &Error{Code: "too_large"})
+		return u.pos.unsure || errors.Is(err, ErrOutcomeUnknown) ||
+			errors.Is(err, &Error{Code: "too_large"}) || errors.Is(err, &Error{Code: "invalid_json"})
 	case "http_done":
 		var d struct {
 			Outcome string `json:"outcome"`
@@ -387,6 +394,10 @@ func (c *Context) needed(u undo) bool {
 
 // compensate undoes the steps, newest first, and returns what failed.
 func (c *Context) compensate() (failed []string) {
+	// a replay may issue the steps in another order
+	slices.SortStableFunc(c.undos, func(a, b undo) int {
+		return cmp.Or(cmp.Compare(a.pos.id, b.pos.id), cmp.Compare(a.pos.seq, b.pos.seq))
+	})
 	for _, u := range slices.Backward(c.undos) {
 		if !c.needed(u) {
 			continue
@@ -409,7 +420,7 @@ func (c *Context) compensate() (failed []string) {
 				o, err = build(opts)
 			}
 			if err == nil {
-				_, err = c.http(u.name, request, o, u.key)
+				err = c.undoByHTTP(u, request, o)
 			}
 		} else {
 			s := &Call{kind: "undo", name: u.name, input: u.key, key: u.key, opts: options{retry: u.opts.retry, timeout: u.opts.timeout},
