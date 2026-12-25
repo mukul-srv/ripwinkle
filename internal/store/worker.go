@@ -337,7 +337,11 @@ func (s *Store) Heartbeat(ctx context.Context, workerID string, leases []Lease) 
 	for n, leases := range held {
 		s, err := s.on(n)
 		if err != nil {
-			return nil, nil, err
+			// no such shard here: give up those runs, keep renewing the rest
+			for _, lease := range leases {
+				lost = append(lost, lease.RunID)
+			}
+			continue
 		}
 		l, u, err := s.heartbeat(ctx, workerID, leases)
 		if err != nil {

@@ -472,3 +472,14 @@ func TestRandomOperations(t *testing.T) {
 	equal(t, count(`SELECT count(*) FROM runs WHERE status IN ('queued','waiting')
 		AND cancel_reason IS NOT NULL AND unwind_at IS NULL AND run_at > clock_timestamp()`), 0)
 }
+
+func TestUnknownShardIsNotFound(t *testing.T) {
+	s := newStore(t)
+	if _, err := s.GetRun(ctx, "s999-x"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("GetRun: %v, want ErrNotFound", err)
+	}
+	lost, _, err := s.Heartbeat(ctx, "w", []Lease{{RunID: "s999-x", Epoch: 1}})
+	if err != nil || len(lost) != 1 {
+		t.Fatalf("Heartbeat: lost %v, err %v", lost, err)
+	}
+}

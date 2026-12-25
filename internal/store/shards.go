@@ -88,7 +88,7 @@ func (s *Store) on(n int) (*Store, error) {
 		return s, nil
 	}
 	if n >= len(s.shards) {
-		return nil, fmt.Errorf("shard %d is not in the list of databases", n)
+		return nil, fmt.Errorf("shard %d is not in the list of databases: %w", n, ErrNotFound)
 	}
 	other := *s
 	other.shard = s.shards[n]
