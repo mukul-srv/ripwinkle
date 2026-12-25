@@ -1,9 +1,12 @@
-FROM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+# git lets the binary know its version
+RUN apk add --no-cache git
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /ripwinkle ./cmd/ripwinkle
+ARG TARGETOS TARGETARCH
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /ripwinkle ./cmd/ripwinkle
 
 FROM alpine:3
 RUN adduser -D -u 10001 ripwinkle && install -d -o ripwinkle /var/lib/ripwinkle
