@@ -11,7 +11,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -647,4 +649,57 @@ func TestAdminWritesAreLogged(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("log = %q, want %q", got, want)
 	}
+}
+
+func TestQueueGaugesAndSampleAlerts(t *testing.T) {
+	a := start(t, newStore(t), redisOff, Tokens{})
+	metrics := func() string {
+		t.Helper()
+		res, err := http.Get(a.url + "/metrics")
+		must(t, err)
+		defer res.Body.Close()
+		text, err := io.ReadAll(res.Body)
+		must(t, err)
+		return string(text)
+	}
+	gauge := func(name, queue string) float64 {
+		t.Helper()
+		_, rest, ok := strings.Cut(metrics(), "\n"+name+`{queue="`+queue+`"} `)
+		if !ok {
+			t.Fatalf("no %s of %s in %s", name, queue, metrics())
+		}
+		value, _, _ := strings.Cut(rest, "\n")
+		n, err := strconv.ParseFloat(value, 64)
+		must(t, err)
+		return n
+	}
+	check := func(queue string, workers float64, waiting bool) {
+		t.Helper()
+		if w, s := gauge("ripwinkle_workers", queue), gauge("ripwinkle_oldest_due_seconds", queue); w != workers || (s > 0) != waiting {
+			t.Fatalf("%s: %v workers, oldest due %v s", queue, w, s)
+		}
+	}
+
+	a.create(obj{"workflow": "wf"})
+	time.Sleep(20 * time.Millisecond)
+	check("default", 0, true)
+	a.claim("idle", "wf", 0) // a worker on a queue without runs
+	check("idle", 1, false)
+
+	// every metric that the sample alerts use exists
+	alerts, err := os.ReadFile("../../examples/prometheus-alerts.yml")
+	must(t, err)
+	names := regexp.MustCompile(`ripwinkle_[a-z_]+`).FindAllString(string(alerts), -1)
+	if len(names) == 0 {
+		t.Fatal("no metric in the alerts")
+	}
+	text := metrics()
+	for _, name := range names {
+		if !strings.Contains(text, "\n"+name+"{") {
+			t.Error("no metric", name)
+		}
+	}
+
+	a.claimOne("wf")
+	check("default", 1, false)
 }

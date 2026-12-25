@@ -1,0 +1,23 @@
+# Sample Prometheus alerts for Ripwinkle. If the server has tokens, the scrape
+# needs the read token (authorization.credentials in scrape_configs). Change the
+# limits to fit your queues. All servers of one database report the same values,
+# so max() joins them.
+groups:
+  - name: ripwinkle
+    rules:
+      - alert: RipwinkleDeadRuns
+        expr: max by (queue) (ripwinkle_runs{status="dead"}) > 0
+        for: 5m
+        annotations:
+          summary: "Queue {{ $labels.queue }} has {{ $value }} dead runs: retry or dismiss them"
+      - alert: RipwinkleRunsWaiting
+        # a paused queue and a queue at one of its limits raise this too
+        expr: max by (queue) (ripwinkle_oldest_due_seconds) > 300
+        for: 5m
+        annotations:
+          summary: "A run of queue {{ $labels.queue }} has waited {{ $value }} s to be claimed"
+      - alert: RipwinkleNoWorkers
+        expr: max by (queue) (ripwinkle_workers) == 0 and max by (queue) (ripwinkle_oldest_due_seconds) > 60
+        for: 2m
+        annotations:
+          summary: "Queue {{ $labels.queue }} has due runs and no worker"

@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/mukul-srv/ripwinkle/internal/store"
 	"github.com/mukul-srv/ripwinkle/internal/telemetry"
@@ -25,8 +27,23 @@ func (s *Server) scrape(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+		queues := map[string]bool{}
 		for _, c := range counts {
 			gauges[telemetry.Series("ripwinkle_runs", "queue", c.Queue, "status", c.Status)] += float64(c.Runs)
+			queues[c.Queue] = true
+		}
+		oldest, workers, err := st.QueueLoad(r.Context(), slices.Collect(maps.Keys(queues)))
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for queue := range workers {
+			queues[queue] = true
+		}
+		// zeros too: an alert on a missing worker needs the series
+		for queue := range queues {
+			gauges[telemetry.Series("ripwinkle_oldest_due_seconds", "queue", queue)] += float64(oldest[queue]) / 1000
+			gauges[telemetry.Series("ripwinkle_workers", "queue", queue)] += float64(workers[queue])
 		}
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")

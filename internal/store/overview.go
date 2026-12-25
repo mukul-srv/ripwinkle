@@ -148,3 +148,24 @@ func (s *Store) overview(ctx context.Context) (*Overview, error) {
 	}
 	return o, s.pool.QueryRow(ctx, outboxQuery).Scan(&o.Outbox)
 }
+
+// QueueLoad gives how many milliseconds the oldest due run of each of the queues
+// has waited, and the workers of each queue seen in the last minute. A queue
+// with no due run or no such worker has no entry.
+func (s *Store) QueueLoad(ctx context.Context, queues []string) (oldestDueMS, workers map[string]int64, err error) {
+	byQueue := func(query string, args ...any) map[string]int64 {
+		out := map[string]int64{}
+		var rows []*queueNumber
+		if err == nil {
+			rows, err = collect[queueNumber](ctx, s.pool, query, args...)
+		}
+		for _, r := range rows {
+			out[r.Queue] = r.Number
+		}
+		return out
+	}
+	oldestDueMS = byQueue(oldestDueQuery, queues)
+	workers = byQueue(`SELECT queue, count(*) AS number FROM workers
+		WHERE last_seen_at > now() - interval '60 seconds' GROUP BY 1`)
+	return oldestDueMS, workers, err
+}
