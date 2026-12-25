@@ -1,0 +1,19 @@
+{
+  "name": "stepwell",
+  "version": "0.0.0",
+  "description": "TypeScript SDK of the Stepwell durable workflow engine",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "exports": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}
