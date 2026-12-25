@@ -230,8 +230,11 @@ export function runsPage(params, forced) {
       } catch (err) {
         if (err.away || [401, 403, 503].includes(err.status)) throw err;
         // a run whose state changed meanwhile is skipped, not an error
-        const now = err.code === 'invalid_state' ? await api(runPath(run.id)) : null;
-        if (err.code === 'not_found' || (now && !can(now))) skipped++;
+        // null: the run was pruned meanwhile
+        const now = err.code === 'invalid_state'
+          ? await api(runPath(run.id)).catch((e) => { if (e.code !== 'not_found') throw e; return null; })
+          : undefined;
+        if (err.code === 'not_found' || now === null || (now && !can(now))) skipped++;
         else failures.push([run.id, err.message]);
       }
     }

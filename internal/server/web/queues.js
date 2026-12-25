@@ -41,6 +41,7 @@ function queueForm(name) {
         const body = { paused: paused.checked === paused.defaultChecked ? fresh.paused : paused.checked };
         for (const [field, , el] of inputs) {
           const value = el.value === el.defaultValue ? fresh[field] : el.value === '' ? null : Number(el.value);
+          if (el.value !== el.defaultValue && value > Number.MAX_SAFE_INTEGER) throw new Error('That limit is too large to keep exact.');
           if (value != null) body[field] = value;
         }
         await api('/v1/queues/' + encodeURIComponent(name), 'PUT', JSON.stringify(body));
@@ -61,7 +62,9 @@ export function queuesPage() {
   main.replaceChildren(heading('Queues'), box);
   return {
     refresh: serial(async () => {
-      const [{ queues }, overview] = await Promise.all([api('/v1/queues'), api('/v1/overview')]);
+      const [{ queues }, overview] = await Promise.all([api('/v1/queues'),
+        // the limits stay editable when the counts cannot be read, as with a shard down
+        api('/v1/overview').catch(() => ({ queues: [] }))]);
       if (!here()) return;
       if (!queues.length) {
         forms.clear();
