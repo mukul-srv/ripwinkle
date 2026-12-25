@@ -407,7 +407,8 @@ func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from *int) error 
 // Fork starts a new run that keeps the terminal events of the source before
 // fromSeq, and the intents that register their compensations. A nil input keeps
 // the source input. Compensations are never copied, and neither are the results
-// that they undid or are about to: that is ErrCompensated.
+// that they undid or are about to: that is ErrCompensated. An HTTP call before
+// fromSeq without a result is ErrInvalidState, because it may have happened.
 func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.RawMessage) (fork *Run, err error) {
 	if fromSeq < 0 {
 		return nil, fmt.Errorf("%w: from_seq", ErrInvalid)
@@ -463,6 +464,11 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 				if copied[seq] {
 					return fmt.Errorf("%w: position %d", ErrCompensated, seq)
 				}
+			}
+		}
+		for _, e := range evs {
+			if e.Type == "http_requested" && *e.Seq < below && !copied[*e.Seq] {
+				return fmt.Errorf("%w: the HTTP call at position %d has no result", ErrInvalidState, *e.Seq)
 			}
 		}
 		if fork, _, err = insertRun(ctx, tx, n, nil, nil); err != nil {

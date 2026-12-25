@@ -318,3 +318,37 @@ func TestForkKeepsCallUndo(t *testing.T) {
 	equal(t, history(t, s, f.ID), "[0:http_requested 0:http_done 1:http_done]")
 	noCall(t, s)
 }
+
+func TestForkRefusesOpenCall(t *testing.T) {
+	t.Parallel()
+	const key, check = `,"mode":"key","key":"k"`, `,"mode":"check"`
+	for _, c := range []struct {
+		name, extra string
+		reach       func(*testing.T, *Store, Task)
+	}{
+		{"not sent yet", "", func(*testing.T, *Store, Task) {}},
+		{"in flight", "", func(t *testing.T, s *Store, _ Task) { sendCall(t, s) }},
+		{"not sent, waits for a retry", "", func(t *testing.T, s *Store, _ Task) { settled(t, s, sendCall(t, s), NotSent) }},
+		{"unknown, waits for a retry", key, func(t *testing.T, s *Store, _ Task) { settled(t, s, sendCall(t, s), Unknown) }},
+		{"waits for a check", check, func(t *testing.T, s *Store, _ Task) { settled(t, s, sendCall(t, s), Unknown) }},
+		{"answered but closed by an unwind", "", func(t *testing.T, s *Store, task Task) {
+			settled(t, s, sendCall(t, s), Answered)
+			must(t, cancel(s, task.Run.ID))
+			add(t, s, task, 0, "unwind_started", "", "")
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			task := running(t, s)
+			add(t, s, task, 0, "step_completed", "a", `{"result":1}`)
+			request(t, s, task, 1, c.extra)
+			c.reach(t, s, task)
+			_, err := s.Fork(ctx, task.Run.ID, 2, nil)
+			wantErr(t, err, ErrInvalidState)
+			f, err := s.Fork(ctx, task.Run.ID, 1, nil)
+			must(t, err)
+			equal(t, history(t, s, f.ID), "[0:step_completed]")
+		})
+	}
+}
