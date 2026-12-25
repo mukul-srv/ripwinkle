@@ -6,8 +6,9 @@ package server
 import (
 	"bytes"
 	"embed"
+	"io/fs"
 	"net/http"
-	"path"
+	"strings"
 	"time"
 )
 
@@ -20,12 +21,18 @@ const csp = "default-src 'none'; script-src 'self'; style-src 'self'; connect-sr
 	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 func dashboard(mux *http.ServeMux) {
-	for pattern, name := range map[string]string{
-		"GET /{$}": "index.html", "GET /app.js": "app.js", "GET /style.css": "style.css",
-	} {
-		data, err := web.ReadFile(path.Join("web", name))
+	err := fs.WalkDir(web, "web", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := web.ReadFile(file)
 		if err != nil {
-			panic(err) // the file is part of the binary
+			return err
+		}
+		name := strings.TrimPrefix(file, "web/")
+		pattern := "GET /" + name
+		if name == "index.html" {
+			pattern = "GET /{$}"
 		}
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
@@ -35,5 +42,9 @@ func dashboard(mux *http.ServeMux) {
 			h.Set("Cache-Control", "no-cache") // a new server version has new files
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 		})
+		return nil
+	})
+	if err != nil {
+		panic(err) // the files are part of the binary
 	}
 }

@@ -1,0 +1,86 @@
+// The limits of each queue, with what is on it now.
+
+import { api, canWrite, rounded } from './api.js';
+import { act, alive, command, h, heading, loading, main, say, serial, startCommand, sync } from './dom.js';
+import { queueNumbers } from './overview.js';
+
+const LIMITS = [['max_running', 'Max running'], ['max_running_per_key', 'Max running per key'],
+  ['max_depth', 'Max depth'], ['starts_per_second', 'Starts per second']];
+
+function queueForm(name) {
+  const here = alive();
+  const inputs = LIMITS.map(([field, label]) => [field, label, h('input', {
+    type: 'number', min: field === 'starts_per_second' ? '0' : '1', step: field === 'starts_per_second' ? 'any' : '1',
+    placeholder: 'no limit', readonly: !canWrite(),
+  })]);
+  const paused = h('input', { type: 'checkbox', disabled: !canWrite() });
+  const state = { dirty: false };
+  // defaultValue is what the server had: what differs from it was changed here
+  state.fill = (q) => {
+    for (const [field, , el] of inputs) {
+      // a number past 2^53 arrives as JSON.rawJSON, which has no toString
+      const value = String(q[field]?.rawJSON ?? q[field] ?? '');
+      if (el.value !== value) el.value = value;
+      el.defaultValue = value;
+    }
+    paused.checked = paused.defaultChecked = q.paused;
+  };
+  const now = h('div', {});
+  state.draw = (health) => sync(now, [['now', JSON.stringify(health || null), () => queueNumbers(name, health)]]);
+  state.el = h('form', {
+    'aria-label': 'Limits of queue ' + name,
+    oninput: () => { state.dirty = true; },
+    onsubmit: (e) => {
+      e.preventDefault();
+      void act(e.submitter || paused, async () => {
+        // the whole configuration is replaced: what was not changed here keeps
+        // its value on the server now
+        const answer = await api('/v1/queues');
+        if (rounded.has(answer)) throw new Error('A limit is too large for this browser to keep exact. Use the API to change it.');
+        const fresh = answer.queues.find((q) => q.name === name) || {};
+        const body = { paused: paused.checked === paused.defaultChecked ? fresh.paused : paused.checked };
+        for (const [field, , el] of inputs) {
+          const value = el.value === el.defaultValue ? fresh[field] : el.value === '' ? null : Number(el.value);
+          if (el.value !== el.defaultValue && value > Number.MAX_SAFE_INTEGER) throw new Error('That limit is too large to keep exact.');
+          if (value != null) body[field] = value;
+        }
+        await api('/v1/queues/' + encodeURIComponent(name), 'PUT', JSON.stringify(body));
+        state.dirty = false;
+        if (here()) say(`Saved ${name}.`);
+      });
+    },
+  }, h('h2', {}, name), now,
+  h('div', { class: 'row' }, inputs.map(([, label, el]) => h('label', {}, label, el))),
+  h('div', { class: 'row' }, h('label', { class: 'check' }, paused, 'Paused'), canWrite() && h('button', {}, 'Save')));
+  return state;
+}
+
+export function queuesPage() {
+  const here = alive();
+  const box = h('div', {}, loading());
+  const forms = new Map(); // by queue; a form someone is editing is not overwritten
+  main.replaceChildren(heading('Queues'), box);
+  return {
+    refresh: serial(async () => {
+      const [{ queues }, overview] = await Promise.all([api('/v1/queues'),
+        // the limits stay editable when the counts cannot be read, as with a shard down
+        api('/v1/overview').catch(() => ({ queues: [] }))]);
+      if (!here()) return;
+      if (!queues.length) {
+        forms.clear();
+        return box.replaceChildren(h('p', {}, 'No queues yet. A queue appears when a run is started on it:'), command(startCommand()));
+      }
+      if (!forms.size) box.replaceChildren();
+      for (const q of queues) {
+        let form = forms.get(q.name);
+        if (!form) {
+          form = queueForm(q.name);
+          forms.set(q.name, form);
+          box.append(form.el);
+        }
+        if (!form.dirty) form.fill(q);
+        form.draw(overview.queues.find((o) => o.queue === q.name));
+      }
+    }),
+  };
+}
