@@ -308,6 +308,16 @@ func TestScheduleMovesWithItsQueue(t *testing.T) {
 	if len(list) != 1 || list[0].Queue != "far" {
 		t.Fatalf("schedules = %+v", list)
 	}
+	// its pause moves with it
+	sc.Paused = new(true)
+	must(t, s.SetSchedule(ctx, sc, next))
+	sc.Queue, sc.Paused = "default", nil
+	must(t, s.SetSchedule(ctx, sc, next))
+	list, err = s.ListSchedules(ctx)
+	must(t, err)
+	if len(list) != 1 || list[0].Queue != "default" || !*list[0].Paused {
+		t.Fatalf("schedules = %+v", list)
+	}
 	must(t, s.DeleteSchedule(ctx, "n"))
 	wantErr(t, s.DeleteSchedule(ctx, "n"), ErrNotFound)
 }

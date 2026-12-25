@@ -575,3 +575,34 @@ func TestDismiss(t *testing.T) {
 		t.Fatal(run)
 	}
 }
+
+func TestPausedScheduleStaysPausedAcrossRestart(t *testing.T) {
+	st := newStore(t)
+	sc := obj{"cron": "@every 1s", "workflow": "wf", "overlap": "allow"}
+	paused := func(a api, want bool) {
+		t.Helper()
+		if list := a.do(200, "GET", "/v1/schedules", nil)["schedules"].([]any); list[0].(obj)["paused"] != want {
+			t.Fatal(list)
+		}
+	}
+	t.Run("first server", func(t *testing.T) {
+		a := start(t, st, redisOff, Tokens{})
+		sc["paused"] = true
+		a.do(200, "PUT", "/v1/schedules/n", sc)
+		paused(a, true)
+	})
+	a := start(t, st, redisOff, Tokens{})
+	delete(sc, "paused")
+	a.do(200, "PUT", "/v1/schedules/n", sc)
+	paused(a, true)
+	time.Sleep(2500 * time.Millisecond) // two times of the schedule
+	if runs := a.do(200, "GET", "/v1/runs", nil)["runs"].([]any); len(runs) != 0 {
+		t.Fatal("a paused schedule fired", runs)
+	}
+	sc["paused"] = false
+	a.do(200, "PUT", "/v1/schedules/n", sc)
+	paused(a, false)
+	eventually(t, "the resumed schedule fires", func() bool {
+		return len(a.do(200, "GET", "/v1/runs", nil)["runs"].([]any)) > 0
+	})
+}

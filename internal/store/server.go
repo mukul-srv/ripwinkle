@@ -24,9 +24,10 @@ type Schedule struct {
 	Overlap   string          `db:"overlap" json:"overlap"` // skip or allow
 	NextAt    time.Time       `db:"next_at" json:"next_at"`
 	LastRunID *string         `db:"last_run_id" json:"last_run_id,omitempty"`
+	Paused    *bool           `db:"paused" json:"paused"` // nil in SetSchedule: the current value stays
 }
 
-const scheduleCols = `name, cron, workflow, input, queue, overlap, next_at, last_run_id`
+const scheduleCols = `name, cron, workflow, input, queue, overlap, next_at, last_run_id, paused`
 
 // NextTime gives the first time of a cron expression after a moment.
 type NextTime func(cron string, after time.Time) (time.Time, error)
@@ -37,7 +38,8 @@ func (s *Store) now(ctx context.Context, q querier) (now time.Time, err error) {
 }
 
 // SetSchedule creates or replaces a schedule. The next time is kept while the
-// expression stays the same.
+// expression stays the same; a resume takes it from now, so that the times
+// missed while paused give no run.
 func (s *Store) SetSchedule(ctx context.Context, sc Schedule, next NextTime) error {
 	if sc.Queue == "" {
 		sc.Queue = defaultQueue
@@ -63,21 +65,30 @@ func (s *Store) SetSchedule(ctx context.Context, sc Schedule, next NextTime) err
 	}
 	// A schedule lives with its queue, so a new queue can move it.
 	// shortcut: two changes of one schedule to different queues at the same time
-	// can leave both; the next change removes one
-	if _, err := each(s, func(s *Store) ([]string, error) {
+	// can leave both; the next change removes one. A shard that fails between
+	// the delete and the insert loses the schedule, its pause included
+	was, err := each(s, func(s *Store) ([]bool, error) {
 		if s.num == to.num {
 			return nil, nil
 		}
-		_, err := s.pool.Exec(ctx, `DELETE FROM schedules WHERE name = $1`, sc.Name)
-		return nil, err
-	}); err != nil {
+		rows, err := s.pool.Query(ctx, `DELETE FROM schedules WHERE name = $1 RETURNING paused`, sc.Name)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[bool])
+	})
+	if err != nil {
 		return err
 	}
-	_, err = to.pool.Exec(ctx, `INSERT INTO schedules (name, cron, workflow, input, queue, overlap, next_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (name) DO UPDATE SET
-		next_at = CASE WHEN schedules.cron = $2 THEN schedules.next_at ELSE $7 END,
-		cron = $2, workflow = $3, input = $4, queue = $5, overlap = $6`,
-		sc.Name, sc.Cron, sc.Workflow, input, sc.Queue, sc.Overlap, at)
+	if sc.Paused == nil && slices.Contains(was, true) {
+		sc.Paused = new(true)
+	}
+	_, err = to.pool.Exec(ctx, `INSERT INTO schedules (name, cron, workflow, input, queue, overlap, next_at, paused)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, coalesce($8::boolean, false)) ON CONFLICT (name) DO UPDATE SET
+		next_at = CASE WHEN schedules.cron = $2 AND NOT (schedules.paused AND $8::boolean IS FALSE)
+			THEN schedules.next_at ELSE $7 END,
+		cron = $2, workflow = $3, input = $4, queue = $5, overlap = $6, paused = coalesce($8::boolean, schedules.paused)`,
+		sc.Name, sc.Cron, sc.Workflow, input, sc.Queue, sc.Overlap, at, sc.Paused)
 	return err
 }
 
@@ -113,7 +124,7 @@ func (s *Store) FireSchedules(ctx context.Context, next NextTime) (runs []*Run, 
 		var run *Run
 		err := s.tx(ctx, func(tx pgx.Tx) error {
 			list, err := collect[Schedule](ctx, tx, `SELECT `+scheduleCols+` FROM schedules
-				WHERE next_at <= clock_timestamp() ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED`)
+				WHERE next_at <= clock_timestamp() AND NOT paused ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED`)
 			if err != nil || len(list) == 0 {
 				return err
 			}
