@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stepwell</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main" id="skip">Skip to content</a>
+<header>
+<strong>Stepwell</strong>
+<nav aria-label="Main" id="nav" hidden>
+<a href="#/runs">Runs</a>
+<a href="#/dead">Dead letters</a>
+<a href="#/queues">Queues</a>
+</nav>
+<span id="live" role="status"></span>
+<button type="button" id="logout" hidden>Log out</button>
+</header>
+<p id="message" role="alert"></p>
+<main id="main" tabindex="-1"></main>
+<noscript>The dashboard needs JavaScript.</noscript>
+</body>
+</html>

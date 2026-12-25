@@ -1,0 +1,4979 @@
+[
+  {
+    "name": "new run",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "look",
+        "mode": "readOnly"
+      },
+      {
+        "op": "uuid"
+      },
+      {
+        "op": "now"
+      },
+      {
+        "op": "step",
+        "name": "b",
+        "input": {
+          "x": [
+            1,
+            "é"
+          ]
+        },
+        "undo": true
+      },
+      {
+        "op": "step",
+        "name": "last",
+        "mode": "readOnly"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "read_only": true,
+                "result": "run-1:1:0"
+              },
+              "fp": "cbf74cd0fa79fb177af625e85247cf94501ea2e719ae91a8108a8c944b52b28a",
+              "name": "look",
+              "seq": 1,
+              "type": "step_completed"
+            },
+            {
+              "data": {
+                "value": "21d1f63e-4406-8c1a-9c97-2484774f90c4"
+              },
+              "fp": "90f91f5d52a79a514fbad551d80c7b17e6ff7386f8ccdcfa067694832c5ff10b",
+              "name": "uuid",
+              "seq": 2,
+              "type": "marker"
+            },
+            {
+              "data": {
+                "value": "now"
+              },
+              "fp": "60cd876cb0bb766cda66197d6953a48ae5498596629555a2472938173a6c4f11",
+              "name": "now",
+              "seq": 3,
+              "type": "marker"
+            },
+            {
+              "data": {
+                "undo": true
+              },
+              "fp": "e1b5c4efb71301356dda48cd986ee1f29acab99f613ee71d688d3191a6ce928b",
+              "name": "b",
+              "seq": 4,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:4:0"
+              },
+              "fp": "e1b5c4efb71301356dda48cd986ee1f29acab99f613ee71d688d3191a6ce928b",
+              "name": "b",
+              "seq": 4,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "read_only": true,
+                "result": "run-1:5:0"
+              },
+              "fp": "bf60aeba9058a2cee9c080689288f338837f428c7d14d94322dc97ebcc2c3d66",
+              "name": "last",
+              "seq": 5,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0",
+            "21d1f63e-4406-8c1a-9c97-2484774f90c4",
+            "run-1:4:0",
+            "run-1:5:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "empty workflow",
+    "program": [],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "everything recorded",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "sleep",
+        "ms": 1500
+      },
+      {
+        "op": "until",
+        "time": "2026-01-01T00:00:00Z"
+      },
+      {
+        "op": "signal",
+        "name": "go"
+      },
+      {
+        "op": "child",
+        "input": {
+          "id": 7
+        },
+        "workflow": "ship"
+      },
+      {
+        "op": "now",
+        "show": true
+      },
+      {
+        "op": "uuid"
+      },
+      {
+        "op": "version",
+        "change": "tax",
+        "then": [
+          {
+            "op": "step",
+            "name": "new"
+          }
+        ],
+        "else": [
+          {
+            "op": "step",
+            "name": "old"
+          }
+        ]
+      },
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "sleep_started",
+          "name": "sleep",
+          "data": {
+            "delay_ms": 1500,
+            "wake_at": "2026-01-01T00:00:00Z"
+          },
+          "fp": "60901e83ff813d95afa0239eeeb45cd562251bf4497b5e350ea63d1ca38dafcf"
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "sleep_done",
+          "name": "sleep",
+          "data": {},
+          "fp": "60901e83ff813d95afa0239eeeb45cd562251bf4497b5e350ea63d1ca38dafcf"
+        },
+        {
+          "id": 5,
+          "seq": 2,
+          "type": "sleep_started",
+          "name": "sleep",
+          "data": {
+            "wake_at": "2026-01-01T00:00:00Z"
+          },
+          "fp": "a86ff0cac00cbeb255080b19c3f4b4873e5d61df220acd2ae27d50921d5b6716"
+        },
+        {
+          "id": 6,
+          "seq": 2,
+          "type": "sleep_done",
+          "name": "sleep",
+          "data": {},
+          "fp": "a86ff0cac00cbeb255080b19c3f4b4873e5d61df220acd2ae27d50921d5b6716"
+        },
+        {
+          "id": 7,
+          "seq": 3,
+          "type": "signal_waiting",
+          "name": "go",
+          "data": {},
+          "fp": "43fbfbbf322e1c774a3227b6eae30cc007ff726668a0533d0f4334fab4fdd868"
+        },
+        {
+          "id": 8,
+          "seq": 3,
+          "type": "signal_received",
+          "name": "go",
+          "data": {
+            "payload": {
+              "ok": true
+            }
+          },
+          "fp": "43fbfbbf322e1c774a3227b6eae30cc007ff726668a0533d0f4334fab4fdd868"
+        },
+        {
+          "id": 9,
+          "seq": 4,
+          "type": "child_started",
+          "name": "ship",
+          "data": {
+            "child_run_id": "child-9"
+          },
+          "fp": "981157140b7b6d37237eb06d0a8519659cd866f25d92d3d1a7a422d0e1eb6d95"
+        },
+        {
+          "id": 10,
+          "seq": 4,
+          "type": "child_done",
+          "name": "ship",
+          "data": {
+            "status": "succeeded",
+            "result": 42
+          },
+          "fp": "981157140b7b6d37237eb06d0a8519659cd866f25d92d3d1a7a422d0e1eb6d95"
+        },
+        {
+          "id": 11,
+          "seq": 5,
+          "type": "marker",
+          "name": "now",
+          "data": {
+            "value": "2026-01-02T03:04:05.678Z"
+          },
+          "fp": "60cd876cb0bb766cda66197d6953a48ae5498596629555a2472938173a6c4f11"
+        },
+        {
+          "id": 12,
+          "seq": 6,
+          "type": "marker",
+          "name": "uuid",
+          "data": {
+            "value": "some-id"
+          },
+          "fp": "90f91f5d52a79a514fbad551d80c7b17e6ff7386f8ccdcfa067694832c5ff10b"
+        },
+        {
+          "id": 13,
+          "seq": 7,
+          "type": "marker",
+          "name": "version:tax",
+          "data": {
+            "value": true
+          },
+          "fp": "618d3d7d8b26d2638ec624ec3e477f39ba595c1d281e52e102be9fa71856f708"
+        },
+        {
+          "id": 14,
+          "seq": 8,
+          "type": "step_intent",
+          "name": "new",
+          "data": {},
+          "fp": "c13bda4f7c3076b71f357d1b5297a5f90ac13be81f1e19b724a20cdcc25b5084"
+        },
+        {
+          "id": 15,
+          "seq": 8,
+          "type": "step_completed",
+          "name": "new",
+          "data": {
+            "result": "run-1:8:0",
+            "attempt": 1
+          },
+          "fp": "c13bda4f7c3076b71f357d1b5297a5f90ac13be81f1e19b724a20cdcc25b5084"
+        },
+        {
+          "id": 16,
+          "seq": 9,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 17,
+          "seq": 9,
+          "type": "http_done",
+          "name": "pay",
+          "data": {
+            "outcome": "answered",
+            "status": 200,
+            "headers": {
+              "X-B": "2"
+            },
+            "body": "ok"
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "slept",
+            "slept",
+            {
+              "ok": true
+            },
+            42,
+            1767323045678,
+            "some-id",
+            "run-1:8:0",
+            200,
+            "ok"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "history in pages",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      },
+      {
+        "op": "step",
+        "name": "c"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ],
+      "pages": [
+        [
+          {
+            "id": 3,
+            "seq": 1,
+            "type": "step_intent",
+            "name": "b",
+            "data": {},
+            "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+          },
+          {
+            "id": 4,
+            "seq": 1,
+            "type": "step_completed",
+            "name": "b",
+            "data": {
+              "result": "run-1:1:0",
+              "attempt": 1
+            },
+            "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+          }
+        ],
+        []
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:0"
+              },
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0",
+            "run-1:2:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a crash after the intent repeats the step",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:1:0"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a crash after the intent, at most once",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "b",
+        "mode": "atMostOnce"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "outcome_unknown",
+                  "message": "the effect may have happened"
+                }
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "outcome_unknown",
+            "message": "b: the effect may have happened"
+          },
+          "failed_seqs": [
+            1
+          ],
+          "next_seq": 2,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a crash after the intent, check finds it",
+    "program": [
+      {
+        "op": "step",
+        "name": "b",
+        "mode": "check",
+        "found": "earlier"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "earlier"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "earlier"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a crash after the intent, check finds nothing",
+    "program": [
+      {
+        "op": "step",
+        "name": "b",
+        "mode": "check"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "an attempt fails",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "fail": {
+          "code": "boom",
+          "message": "it broke"
+        }
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_attempt_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": "2099-01-01T00:00:00Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "the last attempt fails",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "fail": {
+          "code": "boom",
+          "message": "it broke"
+        }
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_attempt_failed",
+          "name": "a",
+          "data": {
+            "attempt": 4,
+            "error": {
+              "code": "boom",
+              "message": "it broke"
+            },
+            "retry_at": "2020-01-01T00:00:00Z"
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 5,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "a: it broke"
+          },
+          "failed_seqs": [
+            0
+          ],
+          "next_seq": 1,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "the retry is not due",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_attempt_failed",
+          "name": "a",
+          "data": {
+            "attempt": 1,
+            "error": {
+              "code": "boom",
+              "message": "it broke"
+            },
+            "retry_at": "2098-01-01T00:00:00Z"
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "suspend",
+        {
+          "wake_at": "2098-01-01T00:00:00Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a read-only attempt fails",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "mode": "readOnly",
+        "fail": {
+          "code": "boom",
+          "message": "it broke"
+        }
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                },
+                "read_only": true
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_attempt_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": "2099-01-01T00:00:00Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a caught failure",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "fail": {
+          "code": "boom",
+          "message": "it broke",
+          "permanent": true
+        },
+        "catch": true
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:1:0"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "caught boom",
+            "run-1:1:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a failure undoes the steps, newest first",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "step",
+        "name": "b",
+        "undo": true
+      },
+      {
+        "op": "step",
+        "name": "c",
+        "fail": {
+          "code": "boom",
+          "message": "it broke",
+          "permanent": true
+        }
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "unwind": {
+      "at_seq": 3,
+      "open": [],
+      "reason": "error"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "undo": true
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "undo": true
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:1:0"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:1:0:undo",
+          "known": true,
+          "result": "run-1:1:0",
+          "step_key": "run-1:1:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "588dfdbc03a8dc052cdfa8bb1512cdf7e987ec61f7d1cfd2d0d9fe5d292c711e",
+              "name": "b",
+              "seq": 3,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": true,
+          "result": "run-1:0:0",
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 4,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "c: it broke"
+          },
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a failed step that has an undo",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "fail": {
+          "code": "boom",
+          "message": "it broke",
+          "permanent": true
+        },
+        "undo": true
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "undo": true
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "a: it broke"
+          },
+          "failed_seqs": [
+            0
+          ],
+          "next_seq": 1,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "an unsure attempt is undone",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "fail": {
+          "code": "boom",
+          "message": "it broke",
+          "permanent": true
+        },
+        "undo": true
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_attempt_failed",
+          "name": "a",
+          "data": {
+            "attempt": 1,
+            "error": {
+              "code": "outcome_unknown",
+              "message": "cut off"
+            },
+            "retry_at": "2020-01-01T00:00:00Z"
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "unwind": {
+      "at_seq": 1,
+      "open": [],
+      "reason": "error"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 2,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": false,
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "a: it broke"
+          },
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a compensation fails for good",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "throw",
+        "code": "boom",
+        "message": "it broke"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": null,
+          "type": "unwind_started",
+          "data": {
+            "reason": "error",
+            "at_seq": 1,
+            "open": []
+          }
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "step_failed",
+          "name": "a",
+          "data": {
+            "attempt": 5,
+            "error": {
+              "code": "boom",
+              "message": "it broke"
+            }
+          },
+          "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "compensation_failed",
+            "message": "a: a: it broke"
+          },
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a compensation is recorded",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "throw",
+        "code": "boom",
+        "message": "it broke"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": null,
+          "type": "unwind_started",
+          "data": {
+            "reason": "error",
+            "at_seq": 1,
+            "open": []
+          }
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": null,
+            "attempt": 1
+          },
+          "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "it broke"
+          },
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "cancel",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "step",
+        "name": "b"
+      },
+      {
+        "op": "sleep",
+        "ms": 5
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ],
+      "cancel_reason": "requested"
+    },
+    "unwind": {
+      "at_seq": 1,
+      "open": [],
+      "reason": "cancelled"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": true,
+          "result": "run-1:0:0",
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "status": "cancelled"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "cancel with results that were seen",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "http",
+        "name": "pay",
+        "catch": true,
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      },
+      {
+        "op": "step",
+        "name": "c"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "http_done",
+          "name": "pay",
+          "data": {
+            "outcome": "answered",
+            "status": 200,
+            "headers": {
+              "X-B": "2"
+            },
+            "body": "ok"
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ],
+      "cancel_reason": "requested"
+    },
+    "unwind": {
+      "at_seq": 2,
+      "open": [],
+      "reason": "cancelled"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": [
+                  1
+                ]
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": true,
+          "result": "run-1:0:0",
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "status": "cancelled"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "cancel after an intent",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ],
+      "cancel_reason": "requested"
+    },
+    "unwind": {
+      "at_seq": 1,
+      "open": [],
+      "reason": "cancelled"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": false,
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "status": "cancelled"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "an open result is not used",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "http",
+        "name": "pay",
+        "undo": true,
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {
+            "undo": true
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "http_done",
+          "name": "pay",
+          "data": {
+            "outcome": "answered",
+            "status": 200,
+            "headers": {
+              "X-B": "2"
+            },
+            "body": "ok"
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 5,
+          "seq": null,
+          "type": "unwind_started",
+          "data": {
+            "reason": "cancelled",
+            "at_seq": 2,
+            "open": [
+              1
+            ]
+          }
+        }
+      ],
+      "cancel_reason": "requested"
+    },
+    "want": [
+      [
+        "undo",
+        {
+          "key": "run-1:1:0:undo",
+          "known": false,
+          "step_key": "run-1:1:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "4af122789c68223da38bdd03cd9a9e1b33a67c7525a2249d35f3d8edff4d6095",
+              "name": "pay",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": true,
+          "result": "run-1:0:0",
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 3,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "status": "cancelled"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "nothing after an unwind",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "sleep",
+        "catch": true,
+        "ms": 5
+      },
+      {
+        "op": "step",
+        "name": "late",
+        "catch": true
+      },
+      {
+        "op": "uuid",
+        "hide": true
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": null,
+          "type": "unwind_started",
+          "data": {
+            "reason": "cancelled",
+            "at_seq": 1,
+            "open": []
+          }
+        }
+      ],
+      "cancel_reason": "requested"
+    },
+    "want": [
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": true,
+          "result": "run-1:0:0",
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "status": "cancelled"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "reordered effects heal",
+    "program": [
+      {
+        "op": "step",
+        "name": "b"
+      },
+      {
+        "op": "step",
+        "name": "a"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:1:0",
+            "run-1:0:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a read-only step was removed",
+    "program": [
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "look",
+          "data": {
+            "result": 1,
+            "attempt": 1,
+            "read_only": true
+          },
+          "fp": "cbf74cd0fa79fb177af625e85247cf94501ea2e719ae91a8108a8c944b52b28a"
+        },
+        {
+          "id": 2,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:1:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a read-only step was added",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "look",
+        "mode": "readOnly"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "read_only": true,
+                "result": "run-1:2:0"
+              },
+              "fp": "cbf74cd0fa79fb177af625e85247cf94501ea2e719ae91a8108a8c944b52b28a",
+              "name": "look",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:2:0",
+            "run-1:1:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "another command blocks",
+    "program": [
+      {
+        "op": "step",
+        "name": "other"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "blocked",
+            "message": "position 0 of the history is \"a\", but the workflow issues step \"other\" or has given it another input"
+          },
+          "status": "blocked"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "another input blocks",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "input": 2
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "dfda37f5fae4fdb0aabf4c44fef0bf15c58a086309e629b53147c70f20601516"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "k",
+            "attempt": 1
+          },
+          "fp": "dfda37f5fae4fdb0aabf4c44fef0bf15c58a086309e629b53147c70f20601516"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "blocked",
+            "message": "position 0 of the history is \"a\", but the workflow issues step \"a\" or has given it another input"
+          },
+          "status": "blocked"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a missing command blocks",
+    "program": [],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "blocked",
+            "message": "position 0 of the history is \"a\", but the workflow returned without it"
+          },
+          "status": "blocked"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a missing read-only command does not block",
+    "program": [],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "look",
+          "data": {
+            "result": 1,
+            "attempt": 1,
+            "read_only": true
+          },
+          "fp": "cbf74cd0fa79fb177af625e85247cf94501ea2e719ae91a8108a8c944b52b28a"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a new effect fills a gap",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      },
+      {
+        "op": "step",
+        "name": "c"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 2,
+          "type": "step_intent",
+          "name": "c",
+          "data": {},
+          "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9"
+        },
+        {
+          "id": 4,
+          "seq": 2,
+          "type": "step_completed",
+          "name": "c",
+          "data": {
+            "result": "run-1:2:0",
+            "attempt": 1
+          },
+          "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:1:0"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0",
+            "run-1:2:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a retry gives new keys",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      },
+      {
+        "op": "step",
+        "name": "c"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ],
+      "resets": [
+        1
+      ],
+      "reset_positions": [
+        {
+          "seq": 1,
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "seq": 2,
+          "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:1:1"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:1"
+              },
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:1",
+            "run-1:2:1"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a retry of one branch",
+    "program": [
+      {
+        "op": "parallel",
+        "steps": [
+          {
+            "op": "step",
+            "name": "a"
+          },
+          {
+            "op": "step",
+            "name": "b"
+          }
+        ]
+      },
+      {
+        "op": "step",
+        "name": "c"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 2,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ],
+      "resets": [
+        2
+      ],
+      "reset_positions": [
+        {
+          "seq": 0,
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:1"
+              },
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0",
+            "run-1:2:1"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "a reset command was replaced",
+    "program": [
+      {
+        "op": "step",
+        "name": "fixed"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 2,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ],
+      "resets": [
+        2
+      ],
+      "reset_positions": [
+        {
+          "seq": 0,
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "70d7f57b8e9c5ee6e83b48ae1fa76d9cde684a0bd374a5188a655a50ac60214c",
+              "name": "fixed",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:1"
+              },
+              "fp": "70d7f57b8e9c5ee6e83b48ae1fa76d9cde684a0bd374a5188a655a50ac60214c",
+              "name": "fixed",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:2:1",
+            "run-1:1:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "only one command replaces a reset one",
+    "program": [
+      {
+        "op": "step",
+        "name": "fixed"
+      },
+      {
+        "op": "step",
+        "name": "more"
+      },
+      {
+        "op": "step",
+        "name": "b"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {},
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 2,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ],
+      "resets": [
+        2
+      ],
+      "reset_positions": [
+        {
+          "seq": 0,
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "70d7f57b8e9c5ee6e83b48ae1fa76d9cde684a0bd374a5188a655a50ac60214c",
+              "name": "fixed",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:1"
+              },
+              "fp": "70d7f57b8e9c5ee6e83b48ae1fa76d9cde684a0bd374a5188a655a50ac60214c",
+              "name": "fixed",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "blocked",
+            "message": "position 1 of the history is \"b\", but the workflow issues step \"more\" or has given it another input"
+          },
+          "status": "blocked"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "an unwind drops the reset positions",
+    "program": [
+      {
+        "op": "parallel",
+        "steps": [
+          {
+            "op": "step",
+            "name": "a"
+          },
+          {
+            "op": "step",
+            "name": "b",
+            "undo": true
+          }
+        ]
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "b",
+          "data": {
+            "undo": true
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        },
+        {
+          "id": 2,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "b",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ],
+      "resets": [
+        2
+      ],
+      "reset_positions": [
+        {
+          "seq": 0,
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ],
+      "cancel_reason": "requested"
+    },
+    "unwind": {
+      "at_seq": 2,
+      "open": [],
+      "reason": "cancelled"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:1:0:undo",
+          "known": true,
+          "result": "run-1:1:0",
+          "step_key": "run-1:1:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "588dfdbc03a8dc052cdfa8bb1512cdf7e987ec61f7d1cfd2d0d9fe5d292c711e",
+              "name": "b",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "status": "cancelled"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "version: before the change",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "version",
+        "change": "tax",
+        "then": [
+          {
+            "op": "step",
+            "name": "new"
+          }
+        ],
+        "else": [
+          {
+            "op": "step",
+            "name": "old"
+          }
+        ]
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": 1,
+          "type": "step_intent",
+          "name": "old",
+          "data": {},
+          "fp": "cd3ec409efcc8ea813d78aa8bacacbea6fd6a216e67d297ba2d312c823ede76c"
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "step_completed",
+          "name": "old",
+          "data": {
+            "result": "run-1:1:0",
+            "attempt": 1
+          },
+          "fp": "cd3ec409efcc8ea813d78aa8bacacbea6fd6a216e67d297ba2d312c823ede76c"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "version: new run",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "version",
+        "change": "tax",
+        "then": [
+          {
+            "op": "step",
+            "name": "new"
+          }
+        ],
+        "else": [
+          {
+            "op": "step",
+            "name": "old"
+          }
+        ]
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "value": true
+              },
+              "fp": "618d3d7d8b26d2638ec624ec3e477f39ba595c1d281e52e102be9fa71856f708",
+              "name": "version:tax",
+              "seq": 1,
+              "type": "marker"
+            },
+            {
+              "data": {},
+              "fp": "c13bda4f7c3076b71f357d1b5297a5f90ac13be81f1e19b724a20cdcc25b5084",
+              "name": "new",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:0"
+              },
+              "fp": "c13bda4f7c3076b71f357d1b5297a5f90ac13be81f1e19b724a20cdcc25b5084",
+              "name": "new",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:2:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "sleep starts",
+    "program": [
+      {
+        "op": "sleep",
+        "ms": 1500
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "delay_ms": 1500
+              },
+              "fp": "60901e83ff813d95afa0239eeeb45cd562251bf4497b5e350ea63d1ca38dafcf",
+              "name": "sleep",
+              "seq": 0,
+              "type": "sleep_started"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": "2099-01-01T00:00:00Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "sleep until starts",
+    "program": [
+      {
+        "op": "until",
+        "time": "2098-01-01T00:00:00.5Z"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "wake_at": "2098-01-01T00:00:00.5Z"
+              },
+              "fp": "b4d25a00ac1042b93ddb655ebdb1f73dea2373fb9f12589f5ba8528ce418bd8a",
+              "name": "sleep",
+              "seq": 0,
+              "type": "sleep_started"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": "2098-01-01T00:00:00.5Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "signal starts",
+    "program": [
+      {
+        "op": "step",
+        "name": "look",
+        "mode": "readOnly"
+      },
+      {
+        "op": "signal",
+        "name": "go",
+        "timeout": 60000
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "read_only": true,
+                "result": "run-1:0:0"
+              },
+              "fp": "cbf74cd0fa79fb177af625e85247cf94501ea2e719ae91a8108a8c944b52b28a",
+              "name": "look",
+              "seq": 0,
+              "type": "step_completed"
+            },
+            {
+              "data": {
+                "timeout_ms": 60000
+              },
+              "fp": "005e3e113beb5c4d9ff089c331857ca199091a60960e8656558315a6a5328655",
+              "name": "go",
+              "seq": 1,
+              "type": "signal_waiting"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": "2099-01-01T00:00:00Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "signal without a timeout starts",
+    "program": [
+      {
+        "op": "signal",
+        "name": "go"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "43fbfbbf322e1c774a3227b6eae30cc007ff726668a0533d0f4334fab4fdd868",
+              "name": "go",
+              "seq": 0,
+              "type": "signal_waiting"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "signal timeout",
+    "program": [
+      {
+        "op": "signal",
+        "name": "go",
+        "timeout": 60000
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "signal_waiting",
+          "name": "go",
+          "data": {
+            "timeout_ms": 60000,
+            "timeout_at": "2020-01-01T00:00:00Z"
+          },
+          "fp": "005e3e113beb5c4d9ff089c331857ca199091a60960e8656558315a6a5328655"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "signal_timeout",
+          "name": "go",
+          "data": {},
+          "fp": "005e3e113beb5c4d9ff089c331857ca199091a60960e8656558315a6a5328655"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "signal_timeout",
+            "message": "go: signal_timeout"
+          },
+          "failed_seqs": [
+            0
+          ],
+          "next_seq": 1,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "child starts",
+    "program": [
+      {
+        "op": "child",
+        "input": {
+          "id": 7
+        },
+        "workflow": "ship"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "children",
+        {
+          "fp": "981157140b7b6d37237eb06d0a8519659cd866f25d92d3d1a7a422d0e1eb6d95",
+          "name": "ship",
+          "run": {
+            "input": {
+              "id": 7
+            },
+            "workflow": "ship"
+          },
+          "seq": 0
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "child failed",
+    "program": [
+      {
+        "op": "child",
+        "input": 1,
+        "workflow": "ship"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "child_started",
+          "name": "ship",
+          "data": {
+            "child_run_id": "child-9"
+          },
+          "fp": "41c68a506187dcefce67a0d8535c73a86c01224182cbea0310e14c29159ee627"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "child_done",
+          "name": "ship",
+          "data": {
+            "status": "dead",
+            "error": {
+              "code": "boom",
+              "message": "it broke"
+            }
+          },
+          "fp": "41c68a506187dcefce67a0d8535c73a86c01224182cbea0310e14c29159ee627"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "child_dead",
+            "message": "ship: it broke"
+          },
+          "failed_seqs": [
+            0
+          ],
+          "next_seq": 1,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http starts",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "body": "{\"a\":1}",
+                "headers": {
+                  "X-A": "1"
+                },
+                "method": "POST",
+                "url": "https://x.test/pay"
+              },
+              "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5",
+              "name": "pay",
+              "seq": 0,
+              "type": "http_requested"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http starts with a key and an undo",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "undo": true,
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        },
+        "key": true
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "body": "{\"a\":1}",
+                "headers": {
+                  "X-A": "1"
+                },
+                "key": "run-1:0:0",
+                "key_header": "Idempotency-Key",
+                "method": "POST",
+                "mode": "key",
+                "undo": true,
+                "url": "https://x.test/pay"
+              },
+              "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5",
+              "name": "pay",
+              "seq": 0,
+              "type": "http_requested"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http is on its way",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http answers 500",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "http_done",
+          "name": "pay",
+          "data": {
+            "outcome": "answered",
+            "status": 500,
+            "headers": {
+              "X-B": "2"
+            },
+            "body": "ok"
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "output": [
+            500,
+            "ok"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http outcome unknown",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "http_done",
+          "name": "pay",
+          "data": {
+            "outcome": "unknown",
+            "error": {
+              "code": "outcome_unknown",
+              "message": "no answer"
+            }
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "outcome_unknown",
+            "message": "pay: no answer"
+          },
+          "failed_seqs": [
+            0
+          ],
+          "next_seq": 1,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http not sent has nothing to undo",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "undo": true,
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {
+            "undo": true
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "http_done",
+          "name": "pay",
+          "data": {
+            "outcome": "not_sent",
+            "error": {
+              "code": "connect",
+              "message": "refused"
+            }
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "error": {
+            "code": "connect",
+            "message": "pay: refused"
+          },
+          "failed_seqs": [
+            0
+          ],
+          "next_seq": 1,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http check finds it",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        },
+        "check": "found"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {
+            "mode": "check"
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "http_unknown",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "outcome": "checked",
+                "result": {
+                  "body": "Zm91bmQ=",
+                  "status": 201
+                }
+              },
+              "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5",
+              "name": "pay",
+              "seq": 0,
+              "type": "http_done"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            201,
+            "found"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "http check finds nothing",
+    "program": [
+      {
+        "op": "http",
+        "name": "pay",
+        "request": {
+          "method": "POST",
+          "url": "https://x.test/pay",
+          "headers": {
+            "X-A": "1"
+          },
+          "body": "{\"a\":1}"
+        },
+        "check": "none"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "http_requested",
+          "name": "pay",
+          "data": {
+            "mode": "check"
+          },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "http_unknown",
+          "name": "pay",
+          "data": {},
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "after": 2,
+                "body": "{\"a\":1}",
+                "headers": {
+                  "X-A": "1"
+                },
+                "method": "POST",
+                "mode": "check",
+                "url": "https://x.test/pay"
+              },
+              "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5",
+              "name": "pay",
+              "seq": 0,
+              "type": "http_requested"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "undo by http starts",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undoHttp": {
+          "method": "DELETE",
+          "url": "https://x.test/a"
+        }
+      },
+      {
+        "op": "throw",
+        "code": "boom",
+        "message": "it broke"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "unwind": {
+      "at_seq": 1,
+      "open": [],
+      "reason": "error"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "body": "",
+                "key": "run-1:0:0:undo",
+                "key_header": "Idempotency-Key",
+                "method": "DELETE",
+                "mode": "key",
+                "url": "https://x.test/a"
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 1,
+              "type": "http_requested"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "undo by http waits before it tries again",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undoHttp": {
+          "method": "DELETE",
+          "url": "https://x.test/a"
+        }
+      },
+      {
+        "op": "throw",
+        "code": "boom",
+        "message": "it broke"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": null,
+          "type": "unwind_started",
+          "data": {
+            "reason": "error",
+            "at_seq": 1,
+            "open": []
+          }
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "http_requested",
+          "name": "a",
+          "data": {},
+          "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe"
+        },
+        {
+          "id": 5,
+          "seq": 1,
+          "type": "http_done",
+          "name": "a",
+          "data": {
+            "outcome": "answered",
+            "status": 500,
+            "headers": {
+              "X-B": "2"
+            },
+            "body": "ok"
+          },
+          "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "b6caae010db704d5c0faf821cad0e2ec118e9f91cbc5ea8a591d6642b9d7deef",
+              "name": "a",
+              "seq": 2,
+              "type": "sleep_started"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": "2099-01-01T00:00:00Z"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "undo by http tries again",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undoHttp": {
+          "method": "DELETE",
+          "url": "https://x.test/a"
+        }
+      },
+      {
+        "op": "throw",
+        "code": "boom",
+        "message": "it broke"
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3,
+          "seq": null,
+          "type": "unwind_started",
+          "data": {
+            "reason": "error",
+            "at_seq": 1,
+            "open": []
+          }
+        },
+        {
+          "id": 4,
+          "seq": 1,
+          "type": "http_requested",
+          "name": "a",
+          "data": {},
+          "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe"
+        },
+        {
+          "id": 5,
+          "seq": 1,
+          "type": "http_done",
+          "name": "a",
+          "data": {
+            "outcome": "answered",
+            "status": 500,
+            "headers": {
+              "X-B": "2"
+            },
+            "body": "ok"
+          },
+          "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe"
+        },
+        {
+          "id": 6,
+          "seq": 2,
+          "type": "sleep_started",
+          "name": "a",
+          "data": {
+            "delay_ms": 1,
+            "wake_at": "2020-01-01T00:00:00Z"
+          },
+          "fp": "b6caae010db704d5c0faf821cad0e2ec118e9f91cbc5ea8a591d6642b9d7deef"
+        },
+        {
+          "id": 7,
+          "seq": 2,
+          "type": "sleep_done",
+          "name": "a",
+          "data": {},
+          "fp": "b6caae010db704d5c0faf821cad0e2ec118e9f91cbc5ea8a591d6642b9d7deef"
+        }
+      ]
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "body": "",
+                "key": "run-1:0:0:undo",
+                "key_header": "Idempotency-Key",
+                "method": "DELETE",
+                "mode": "key",
+                "url": "https://x.test/a"
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 3,
+              "type": "http_requested"
+            }
+          ]
+        }
+      ],
+      [
+        "suspend",
+        {
+          "wake_at": null
+        }
+      ]
+    ]
+  },
+  {
+    "name": "parallel",
+    "program": [
+      {
+        "op": "parallel",
+        "steps": [
+          {
+            "op": "step",
+            "name": "a"
+          },
+          {
+            "op": "step",
+            "name": "b",
+            "undo": true
+          }
+        ]
+      },
+      {
+        "op": "step",
+        "name": "c"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            },
+            {
+              "data": {
+                "undo": true
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:1:0"
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:0"
+              },
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "output": [
+            "run-1:0:0",
+            "run-1:1:0",
+            "run-1:2:0"
+          ],
+          "status": "succeeded"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "parallel failures",
+    "program": [
+      {
+        "op": "parallel",
+        "steps": [
+          {
+            "op": "step",
+            "name": "a",
+            "fail": {
+              "code": "boom",
+              "message": "it broke",
+              "permanent": true
+            }
+          },
+          {
+            "op": "step",
+            "name": "b",
+            "fail": {
+              "code": "bang",
+              "message": "too",
+              "permanent": true
+            }
+          },
+          {
+            "op": "step",
+            "name": "c"
+          }
+        ]
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            },
+            {
+              "data": {},
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_intent"
+            },
+            {
+              "data": {},
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "boom",
+                  "message": "it broke"
+                }
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "error": {
+                  "code": "bang",
+                  "message": "too"
+                }
+              },
+              "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe",
+              "name": "b",
+              "seq": 1,
+              "type": "step_failed"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:2:0"
+              },
+              "fp": "7deeca3ccb4df501c129de48d45615dc6b02c2f811da3acac76653ca70ccbfd9",
+              "name": "c",
+              "seq": 2,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "a: it broke\nb: too"
+          },
+          "failed_seqs": [
+            0,
+            1
+          ],
+          "next_seq": 3,
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "continue as new",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "continue",
+        "input": {
+          "n": 2
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      [
+        "finish",
+        {
+          "input": {
+            "n": 2
+          },
+          "status": "continued"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "continue as new with a compensation",
+    "program": [
+      {
+        "op": "step",
+        "name": "a",
+        "undo": true
+      },
+      {
+        "op": "continue",
+        "input": {
+          "n": 2
+        }
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1,
+          "seq": 0,
+          "type": "step_intent",
+          "name": "a",
+          "data": {
+            "undo": true
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2,
+          "seq": 0,
+          "type": "step_completed",
+          "name": "a",
+          "data": {
+            "result": "run-1:0:0",
+            "attempt": 1
+          },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "unwind": {
+      "at_seq": 1,
+      "open": [],
+      "reason": "error"
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "seen": []
+              },
+              "seq": null,
+              "type": "unwind_started"
+            }
+          ]
+        }
+      ],
+      [
+        "undo",
+        {
+          "key": "run-1:0:0:undo",
+          "known": true,
+          "result": "run-1:0:0",
+          "step_key": "run-1:0:0"
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": null
+              },
+              "fp": "b3308c81e40ff32082364f7acb7bc5783da7f8839fe2af5da35e8050884e2fbe",
+              "name": "a",
+              "seq": 1,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "invalid_state",
+            "message": "cannot continue as new: the run has steps with a compensation"
+          },
+          "status": "dead"
+        }
+      ]
+    ]
+  },
+  {
+    "name": "the workflow throws",
+    "program": [
+      {
+        "op": "step",
+        "name": "a"
+      },
+      {
+        "op": "throw",
+        "code": "boom",
+        "message": "it broke"
+      }
+    ],
+    "task": {
+      "events": []
+    },
+    "want": [
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {},
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_intent"
+            }
+          ]
+        }
+      ],
+      [
+        "events",
+        {
+          "events": [
+            {
+              "data": {
+                "attempt": 1,
+                "result": "run-1:0:0"
+              },
+              "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+              "name": "a",
+              "seq": 0,
+              "type": "step_completed"
+            }
+          ]
+        }
+      ],
+      [
+        "finish",
+        {
+          "error": {
+            "code": "boom",
+            "message": "it broke"
+          },
+          "status": "dead"
+        }
+      ]
+    ]
+  }
+]

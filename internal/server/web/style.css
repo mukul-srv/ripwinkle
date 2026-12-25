@@ -1,0 +1,36 @@
+:root { color-scheme: light dark; --line: #8886; --muted: #777; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 auto; max-width: 60rem; padding: 0 .75rem 3rem; font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+header, nav, .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+header { padding: .75rem 0; border-bottom: 1px solid var(--line); }
+nav a[aria-current] { font-weight: 700; }
+#live { margin-left: auto; color: var(--muted); }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: .5rem; top: .5rem; background: Canvas; }
+:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+#main:focus, h1:focus { outline: none; }
+#message:not(:empty) { border: 2px solid #c33; border-radius: 6px; padding: .5rem; }
+h1 { font-size: 1.3rem; }
+h2 { font-size: 1.1rem; margin-top: 1.5rem; }
+input, select, textarea, button { font: inherit; max-width: 100%; padding: .35rem .6rem; }
+textarea { width: 100%; min-height: 4rem; font-family: ui-monospace, monospace; }
+label { display: flex; flex-direction: column; font-size: .85rem; }
+label.check { flex-direction: row; gap: .4rem; align-items: center; }
+.row { align-items: end; margin: .5rem 0; }
+.row label:not(.check) { flex: 1 1 9rem; }
+input, select { min-width: 0; width: 100%; }
+input[type=checkbox] { width: auto; }
+ul.cards, ol.cards { list-style: none; padding: 0; }
+.cards > li { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; margin: .5rem 0; }
+.cards > li.superseded { opacity: .6; }
+.muted { color: var(--muted); font-size: .85rem; }
+.badge { border: 1px solid; border-radius: 1rem; padding: 0 .5rem; font-size: .8rem; }
+.succeeded, .completed { color: light-dark(#176b2c, #6ddb85); }
+.dead, .failed { color: light-dark(#b3261e, #ff8a80); }
+.blocked, .waiting, .pending { color: light-dark(#8a5300, #ffc266); }
+.running { color: light-dark(#0b57d0, #8ab4f8); }
+pre { white-space: pre-wrap; background: #8881; padding: .5rem; border-radius: 6px; max-height: 20rem; overflow: auto; }
+dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .15rem .75rem; }
+dt { color: var(--muted); }
+dd { margin: 0; }
