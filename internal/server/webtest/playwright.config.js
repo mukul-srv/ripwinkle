@@ -2,6 +2,7 @@ const { defineConfig, devices } = require('@playwright/test');
 
 module.exports = defineConfig({
   testDir: '.',
+  testMatch: '*.spec.js', // *.test.mjs is for node --test
   // the tests share one server and database, and run in order
   workers: 1,
   forbidOnly: !!process.env.CI,

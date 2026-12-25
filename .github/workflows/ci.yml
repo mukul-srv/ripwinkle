@@ -36,6 +36,8 @@ jobs:
           npm run typecheck
           npm run build
           npm test
+      - name: dashboard logic
+        run: node --test internal/server/webtest/*.test.mjs
       - run: go test -race ./...
       - name: chaos
         run: go run ./cmd/ripwinkle chaos -runs 1000 -shards 2
