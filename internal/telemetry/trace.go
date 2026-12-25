@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,18 @@ func Spans(run *store.Run, events []*store.Event) []Span {
 
 	started := map[int]time.Time{}
 	for _, e := range events {
+		if e.Type == "reset" { // the position runs again and begins anew
+			var data struct {
+				Seqs []int `json:"seqs"`
+				From *int  `json:"from_seq"`
+			}
+			_ = json.Unmarshal(e.Data, &data)
+			for seq := range started {
+				if slices.Contains(data.Seqs, seq) || data.From != nil && seq >= *data.From {
+					delete(started, seq)
+				}
+			}
+		}
 		if e.Seq == nil {
 			continue
 		}
