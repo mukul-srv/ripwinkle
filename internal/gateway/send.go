@@ -16,7 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 // Codes of a call that was not sent. Trying again helps only for the last one.
@@ -96,7 +96,7 @@ func (c Config) prepare(call *store.Call) (*request, *store.Outcome) {
 	if err != nil || r.URL.Host != template.Host {
 		return fail(codeInvalid, "url") // not the error, which quotes it
 	}
-	r.Header.Set("User-Agent", "stepwell")
+	r.Header.Set("User-Agent", "ripwinkle")
 	for name, value := range q.Headers {
 		if value, err = r.secrets.expand(value, nil); err != nil {
 			return refuse(err)

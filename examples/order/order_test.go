@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/mukul-srv/stepwell/internal/enginetest"
-	stepwell "github.com/mukul-srv/stepwell/sdk"
+	"github.com/mukul-srv/ripwinkle/internal/enginetest"
+	ripwinkle "github.com/mukul-srv/ripwinkle/sdk"
 )
 
 // Whatever call the worker dies at, an order is either complete, with every
@@ -30,7 +30,7 @@ func TestOrder(t *testing.T) {
 			}
 			stock := 100
 			ended := map[string]int{}
-			check := func(run *stepwell.Run) {
+			check := func(run *ripwinkle.Run) {
 				ended[run.Status]++
 				var left, charges, refunded, shipments, recalled int
 				if err := e.Pool.QueryRow(t.Context(), `SELECT (SELECT quantity FROM stock WHERE item = 'lamp'),
@@ -53,8 +53,8 @@ func TestOrder(t *testing.T) {
 					stock = 100
 				}
 			}
-			stepwell.Torture(t, stepwell.NewClient(e.URL, ""), shop{e.Pool}.order, Order{"lamp", 2, test.address},
-				stepwell.TortureOptions{Cancel: test.cancel, Ended: check})
+			ripwinkle.Torture(t, ripwinkle.NewClient(e.URL, ""), shop{e.Pool}.order, Order{"lamp", 2, test.address},
+				ripwinkle.TortureOptions{Cancel: test.cancel, Ended: check})
 			if ended[test.want] == 0 || (ended["cancelled"] > 0) != test.cancel {
 				t.Errorf("runs ended %v", ended)
 			}
@@ -72,26 +72,26 @@ func TestLateEffects(t *testing.T) {
 	}
 	s := shop{e.Pool}
 	var charge, ship context.Context
-	client := stepwell.NewClient(e.URL, "")
-	w := stepwell.NewWorker(client, stepwell.WorkerOptions{})
-	stepwell.Register(w, "late", func(c *stepwell.Context, _ string) (none, error) {
+	client := ripwinkle.NewClient(e.URL, "")
+	w := ripwinkle.NewWorker(client, ripwinkle.WorkerOptions{})
+	ripwinkle.Register(w, "late", func(c *ripwinkle.Context, _ string) (none, error) {
 		lost := func(late *context.Context) func(context.Context, string) (none, error) {
 			return func(ctx context.Context, _ string) (none, error) {
 				*late = context.WithoutCancel(ctx)
-				return none{}, stepwell.Permanent(stepwell.ErrOutcomeUnknown)
+				return none{}, ripwinkle.Permanent(ripwinkle.ErrOutcomeUnknown)
 			}
 		}
-		_, _ = stepwell.Step(c, "charge", "", lost(&charge), stepwell.WithCompensation(s.refund(c.RunID())))
-		return stepwell.Step(c, "ship", "", lost(&ship), stepwell.WithCompensation(s.recall(c.RunID())))
+		_, _ = ripwinkle.Step(c, "charge", "", lost(&charge), ripwinkle.WithCompensation(s.refund(c.RunID())))
+		return ripwinkle.Step(c, "ship", "", lost(&ship), ripwinkle.WithCompensation(s.recall(c.RunID())))
 	})
 	running, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- w.Run(running) }()
-	run, err := client.Start(t.Context(), "late", "", stepwell.StartOptions{})
+	run, err := client.Start(t.Context(), "late", "", ripwinkle.StartOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Result(t.Context(), run.ID, nil); !errors.Is(err, stepwell.ErrOutcomeUnknown) {
+	if err := client.Result(t.Context(), run.ID, nil); !errors.Is(err, ripwinkle.ErrOutcomeUnknown) {
 		t.Errorf("error %v", err)
 	}
 	stop()

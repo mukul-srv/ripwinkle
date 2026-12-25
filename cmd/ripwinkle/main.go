@@ -1,11 +1,11 @@
-// Command stepwell runs the workflow engine.
+// Command ripwinkle runs the workflow engine.
 //
-//	stepwell serve   [-addr host:port] [-dsn url] [-redis url] [gateway flags]
-//	stepwell gateway [-dsn url] [-redis url] [gateway flags]
-//	stepwell migrate [-dsn url]
-//	stepwell vet     [packages]
-//	stepwell bench   [-dsn url] [-runs n] [-steps n]
-//	stepwell chaos   [-dsn url] [-redis url] [-runs n] [-shards n] [-calm]
+//	ripwinkle serve   [-addr host:port] [-dsn url] [-redis url] [gateway flags]
+//	ripwinkle gateway [-dsn url] [-redis url] [gateway flags]
+//	ripwinkle migrate [-dsn url]
+//	ripwinkle vet     [packages]
+//	ripwinkle bench   [-dsn url] [-runs n] [-steps n]
+//	ripwinkle chaos   [-dsn url] [-redis url] [-runs n] [-shards n] [-calm]
 //
 // bench measures throughput, and chaos runs thousands of runs while it kills
 // workers and servers and cuts Redis and Postgres, then checks that nothing was
@@ -20,13 +20,13 @@
 // are allowed hosts, or alone. Its flags are -http-allow, -http-private,
 // -http-secrets and -spool.
 //
-// The flags default to STEPWELL_ADDR, STEPWELL_DSN, STEPWELL_REDIS,
-// STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE, STEPWELL_HTTP_SECRETS and
-// STEPWELL_SPOOL. Tokens come
-// from the environment only: STEPWELL_ADMIN_TOKEN, STEPWELL_WORKER_TOKEN and
-// STEPWELL_READ_TOKEN. STEPWELL_HOSTS, if set, lists the only Host headers
+// The flags default to RIPWINKLE_ADDR, RIPWINKLE_DSN, RIPWINKLE_REDIS,
+// RIPWINKLE_HTTP_ALLOW, RIPWINKLE_HTTP_PRIVATE, RIPWINKLE_HTTP_SECRETS and
+// RIPWINKLE_SPOOL. Tokens come
+// from the environment only: RIPWINKLE_ADMIN_TOKEN, RIPWINKLE_WORKER_TOKEN and
+// RIPWINKLE_READ_TOKEN. RIPWINKLE_HOSTS, if set, lists the only Host headers
 // that serve accepts. So do the secrets of HTTP calls: {{secret:NAME}} is the
-// value of STEPWELL_SECRET_NAME, sent only over https and to the hosts that
+// value of RIPWINKLE_SECRET_NAME, sent only over https and to the hosts that
 // -http-secrets binds NAME to.
 package main
 
@@ -48,12 +48,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mukul-srv/stepwell/internal/gateway"
-	"github.com/mukul-srv/stepwell/internal/server"
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/telemetry"
-	"github.com/mukul-srv/stepwell/internal/vet"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/gateway"
+	"github.com/mukul-srv/ripwinkle/internal/server"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/telemetry"
+	"github.com/mukul-srv/ripwinkle/internal/vet"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 func main() {
@@ -61,7 +61,7 @@ func main() {
 	defer stop()
 	context.AfterFunc(ctx, stop) // a second signal kills
 	if err := run(ctx, os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "stepwell:", err)
+		fmt.Fprintln(os.Stderr, "ripwinkle:", err)
 		os.Exit(1)
 	}
 }
@@ -80,38 +80,44 @@ func run(ctx context.Context, args []string) error {
 		}
 	}
 	if len(args) == 0 || args[0] != "serve" && args[0] != "gateway" && args[0] != "migrate" {
-		return errors.New("usage: stepwell serve|gateway|migrate|bench|chaos [flags], or stepwell vet [packages]")
+		return errors.New("usage: ripwinkle serve|gateway|migrate|bench|chaos [flags], or ripwinkle vet [packages]")
+	}
+	// an old setting that is silently ignored could be a token or an allow list
+	for _, setting := range os.Environ() {
+		if name, _, _ := strings.Cut(setting, "="); strings.HasPrefix(name, "STEPWELL_") {
+			return fmt.Errorf("%s is an old name: rename it to RIPWINKLE_%s", name, strings.TrimPrefix(name, "STEPWELL_"))
+		}
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	dsn := flags.String("dsn", "", "Postgres URL, or the URLs of all shards in a fixed order, "+
-		"separated by spaces (STEPWELL_DSN)")
+		"separated by spaces (RIPWINKLE_DSN)")
 	var addr, redis, allow, private, secrets, spool string
 	if args[0] == "serve" {
-		flags.StringVar(&addr, "addr", "", "listen address (STEPWELL_ADDR, default 127.0.0.1:7233)")
+		flags.StringVar(&addr, "addr", "", "listen address (RIPWINKLE_ADDR, default 127.0.0.1:7233)")
 	}
 	if args[0] != "migrate" {
-		flags.StringVar(&redis, "redis", "", "Redis URL, optional (STEPWELL_REDIS)")
+		flags.StringVar(&redis, "redis", "", "Redis URL, optional (RIPWINKLE_REDIS)")
 		flags.StringVar(&allow, "http-allow", "", "hosts that HTTP calls may reach: host, *.host or host:port, "+
-			"comma-separated (STEPWELL_HTTP_ALLOW)")
+			"comma-separated (RIPWINKLE_HTTP_ALLOW)")
 		flags.StringVar(&private, "http-private", "", "CIDRs of non-public addresses that HTTP calls may reach, "+
-			"comma-separated (STEPWELL_HTTP_PRIVATE)")
+			"comma-separated (RIPWINKLE_HTTP_PRIVATE)")
 		flags.StringVar(&secrets, "http-secrets", "", "NAME=host pairs that bind each secret to the hosts "+
-			"that may get it, comma-separated (STEPWELL_HTTP_SECRETS)")
+			"that may get it, comma-separated (RIPWINKLE_HTTP_SECRETS)")
 		flags.StringVar(&spool, "spool", "", "directory for HTTP results while Postgres is down; keep it across "+
-			"restarts (STEPWELL_SPOOL, default stepwell-spool)")
+			"restarts (RIPWINKLE_SPOOL, default ripwinkle-spool)")
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
 	// flags default to empty so that -help never prints a password
-	*dsn = cmp.Or(*dsn, os.Getenv("STEPWELL_DSN"))
+	*dsn = cmp.Or(*dsn, os.Getenv("RIPWINKLE_DSN"))
 	if *dsn == "" {
-		return errors.New("set -dsn or STEPWELL_DSN")
+		return errors.New("set -dsn or RIPWINKLE_DSN")
 	}
-	calls, err := gateway.ParseConfig(cmp.Or(allow, os.Getenv("STEPWELL_HTTP_ALLOW")),
-		cmp.Or(private, os.Getenv("STEPWELL_HTTP_PRIVATE")),
-		cmp.Or(secrets, os.Getenv("STEPWELL_HTTP_SECRETS")),
-		cmp.Or(spool, os.Getenv("STEPWELL_SPOOL"), "stepwell-spool"))
+	calls, err := gateway.ParseConfig(cmp.Or(allow, os.Getenv("RIPWINKLE_HTTP_ALLOW")),
+		cmp.Or(private, os.Getenv("RIPWINKLE_HTTP_PRIVATE")),
+		cmp.Or(secrets, os.Getenv("RIPWINKLE_HTTP_SECRETS")),
+		cmp.Or(spool, os.Getenv("RIPWINKLE_SPOOL"), "ripwinkle-spool"))
 	if err != nil {
 		return err
 	}
@@ -139,14 +145,14 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	redis = cmp.Or(redis, os.Getenv("STEPWELL_REDIS"))
+	redis = cmp.Or(redis, os.Getenv("RIPWINKLE_REDIS"))
 	switch args[0] {
 	case "migrate":
 		return nil
 	case "gateway":
 		return runGateway(ctx, st, redis, calls)
 	}
-	return serve(ctx, st, cmp.Or(addr, os.Getenv("STEPWELL_ADDR"), "127.0.0.1:7233"), redis, calls)
+	return serve(ctx, st, cmp.Or(addr, os.Getenv("RIPWINKLE_ADDR"), "127.0.0.1:7233"), redis, calls)
 }
 
 // databases splits a list of URLs. A key=value DSN has spaces of its own, so it
@@ -192,14 +198,14 @@ func runGateway(ctx context.Context, st *store.Store, redisURL string, calls gat
 
 func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls gateway.Config) error {
 	log := slog.Default()
-	tokens := server.Tokens{Admin: os.Getenv("STEPWELL_ADMIN_TOKEN"), Worker: os.Getenv("STEPWELL_WORKER_TOKEN"),
-		Read: os.Getenv("STEPWELL_READ_TOKEN")}
+	tokens := server.Tokens{Admin: os.Getenv("RIPWINKLE_ADMIN_TOKEN"), Worker: os.Getenv("RIPWINKLE_WORKER_TOKEN"),
+		Read: os.Getenv("RIPWINKLE_READ_TOKEN")}
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
 		return err
 	}
 	if tokens == (server.Tokens{}) && !server.Loopback(host) {
-		return errors.New("without tokens the server listens on loopback only: set STEPWELL_ADMIN_TOKEN")
+		return errors.New("without tokens the server listens on loopback only: set RIPWINKLE_ADMIN_TOKEN")
 	}
 	for _, one := range st.Shards() {
 		setting, err := one.SynchronousCommit(ctx)
@@ -227,7 +233,7 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls ga
 		return err
 	}
 	api := server.New(st, bus, tokens, log)
-	if hosts := os.Getenv("STEPWELL_HOSTS"); hosts != "" {
+	if hosts := os.Getenv("RIPWINKLE_HOSTS"); hosts != "" {
 		api.Hosts = strings.Split(hosts, ",")
 	}
 	api.Traces = telemetry.NewExporter(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))

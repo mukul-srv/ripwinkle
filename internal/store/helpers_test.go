@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	dsn     = "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
+	dsn     = "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle"
 	schemas atomic.Int64
 	// limits open stores, to stay under the server's connection limit
 	slots = make(chan struct{}, 5)
@@ -22,7 +22,7 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	if v := os.Getenv("STEPWELL_TEST_DSN"); v != "" {
+	if v := os.Getenv("RIPWINKLE_TEST_DSN"); v != "" {
 		dsn = v
 	}
 	pool, err := pgxpool.New(ctx, dsn)
@@ -50,7 +50,7 @@ func newDatabase(t *testing.T, conns int32) *pgxpool.Pool {
 	t.Helper()
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
-	schema := fmt.Sprintf("stepwell_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
+	schema := fmt.Sprintf("ripwinkle_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
 	cfg.MaxConns = conns
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["synchronous_commit"] = "off" // speed only

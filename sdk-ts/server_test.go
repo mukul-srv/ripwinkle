@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/mukul-srv/stepwell/internal/enginetest"
-	"github.com/mukul-srv/stepwell/internal/gateway"
+	"github.com/mukul-srv/ripwinkle/internal/enginetest"
+	"github.com/mukul-srv/ripwinkle/internal/gateway"
 )
 
 // Whatever call the worker process dies at, a trip has all its effects or none.
@@ -61,7 +61,7 @@ func TestKill(t *testing.T) {
 			effects := t.TempDir()
 			worker := func(url string) *exec.Cmd {
 				cmd := exec.Command(node, "test/worker.ts")
-				cmd.Env = append(os.Environ(), "STEPWELL_URL="+url, "TARGET_URL="+target.URL, "EFFECTS="+effects)
+				cmd.Env = append(os.Environ(), "RIPWINKLE_URL="+url, "TARGET_URL="+target.URL, "EFFECTS="+effects)
 				return cmd
 			}
 			calls := e.KillEverywhere(t, worker, func() string { return e.Start(t, "trip", test.input) }, func(run enginetest.Ended) {

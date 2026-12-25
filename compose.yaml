@@ -1,13 +1,13 @@
-name: stepwell
+name: ripwinkle
 services:
   postgres:
     image: postgres:17-alpine
     # test packages run in parallel, each with its own pools
     command: ["postgres", "-c", "max_connections=300"]
-    environment: { POSTGRES_USER: stepwell, POSTGRES_PASSWORD: stepwell, POSTGRES_DB: stepwell }
+    environment: { POSTGRES_USER: ripwinkle, POSTGRES_PASSWORD: ripwinkle, POSTGRES_DB: ripwinkle }
     ports: ["127.0.0.1:55432:5432"]
     volumes: ["pg:/var/lib/postgresql/data"]
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U stepwell"], interval: 2s, timeout: 3s, retries: 20 }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ripwinkle"], interval: 2s, timeout: 3s, retries: 20 }
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no"]
@@ -18,15 +18,15 @@ services:
     profiles: [server]
     build: .
     environment:
-      STEPWELL_DSN: postgres://stepwell:stepwell@postgres:5432/stepwell # NOSONAR: local development password
-      STEPWELL_REDIS: redis://redis:6379
+      RIPWINKLE_DSN: postgres://ripwinkle:ripwinkle@postgres:5432/ripwinkle # NOSONAR: local development password
+      RIPWINKLE_REDIS: redis://redis:6379
       # a token for this machine only; set your own before the port is reachable by others
-      STEPWELL_ADMIN_TOKEN: ${STEPWELL_ADMIN_TOKEN:-stepwell-dev}
-      STEPWELL_HTTP_ALLOW: ${STEPWELL_HTTP_ALLOW:-}
+      RIPWINKLE_ADMIN_TOKEN: ${RIPWINKLE_ADMIN_TOKEN:-ripwinkle-dev}
+      RIPWINKLE_HTTP_ALLOW: ${RIPWINKLE_HTTP_ALLOW:-}
       # other Host headers are refused, so that a web page cannot reach this port by DNS rebinding
-      STEPWELL_HOSTS: ${STEPWELL_HOSTS:-localhost,127.0.0.1,::1,server}
+      RIPWINKLE_HOSTS: ${RIPWINKLE_HOSTS:-localhost,127.0.0.1,::1,server}
     ports: ["127.0.0.1:7233:7233"]
-    volumes: ["spool:/var/lib/stepwell"]
+    volumes: ["spool:/var/lib/ripwinkle"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_started }

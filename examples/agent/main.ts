@@ -3,7 +3,7 @@ import { agent, type Goal } from "./agent.ts";
 import { claude, fakeModel } from "./model.ts";
 
 const env = process.env;
-const client = new Client(env.STEPWELL_URL || "http://127.0.0.1:7233", { token: env.STEPWELL_TOKEN });
+const client = new Client(env.RIPWINKLE_URL || "http://127.0.0.1:7233", { token: env.RIPWINKLE_TOKEN });
 const [command, ...args] = process.argv.slice(2);
 
 if (command === "worker") {

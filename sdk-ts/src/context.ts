@@ -2,7 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { startBody, type Client, type StartOptions, type StoredEvent } from "./client.ts";
-import { ApiError, asError, cancelled, ContinueAsNew, failure, find, parts, Permanent, StepwellError } from "./errors.ts";
+import { ApiError, asError, cancelled, ContinueAsNew, failure, find, parts, Permanent, RipwinkleError } from "./errors.ts";
 import { outside, patchGlobals, running, type Replayable } from "./globals.ts";
 import { fingerprint, maxPayload, millis, plain, utc } from "./json.ts";
 import type { Logger } from "./worker.ts";
@@ -268,7 +268,7 @@ const retryDelay = ({ first = 1000, factor = 2, max = 300_000 }: Retry = {}, att
 
 function validate(o: StepOptions) {
   if ((o.readOnly && (o.atMostOnce || o.check || compensated(o))) || (o.atMostOnce && o.check)) {
-    throw new StepwellError("invalid", "the options of the step contradict each other");
+    throw new RipwinkleError("invalid", "the options of the step contradict each other");
   }
 }
 
@@ -347,7 +347,7 @@ export class Execution implements Context {
   // Called by the worker.
 
   lose() {
-    this.gone.abort(new Error("stepwell: the lease is lost"));
+    this.gone.abort(new Error("ripwinkle: the lease is lost"));
     this.stepping.abort(this.gone.signal.reason);
   }
 
@@ -366,7 +366,7 @@ export class Execution implements Context {
 
   stop(now: boolean) {
     this.stopping = true;
-    if (now) this.stepping.abort(new Error("stepwell: the worker is stopping"));
+    if (now) this.stepping.abort(new Error("ripwinkle: the worker is stopping"));
   }
 
   /** Runs the workflow function and ends the claim. */
@@ -390,7 +390,7 @@ export class Execution implements Context {
       }
       if (this.current) {
         await this.current.catch(() => {});
-        failed ??= { error: new Error("stepwell: the workflow returned while a command was running: await every command") };
+        failed ??= { error: new Error("ripwinkle: the workflow returned while a command was running: await every command") };
       }
       if (!this.ended) await this.settle(output, failed);
     } catch (e) {
@@ -410,10 +410,10 @@ export class Execution implements Context {
    * workflow code cannot catch the end.
    */
   private command<T>(f: () => Promise<T>): Promise<T> {
-    if (running.getStore() !== this) return Promise.reject(new Error("stepwell: a workflow command was used inside a step"));
+    if (running.getStore() !== this) return Promise.reject(new Error("ripwinkle: a workflow command was used inside a step"));
     if (this.ended) return never();
     if (this.current) {
-      return Promise.reject(new Error("stepwell: a command was used while another one runs: await each, and use parallel for steps at the same time"));
+      return Promise.reject(new Error("ripwinkle: a command was used while another one runs: await each, and use parallel for steps at the same time"));
     }
     const p = outside(async () => {
       try {
@@ -567,7 +567,7 @@ export class Execution implements Context {
     const fail = (code: string) => {
       // a retry keeps all that was issued before the function saw this
       if (p.next === 0) p.next = Math.max(...this.issued.map((q) => q.seq + 1));
-      return new StepwellError(code, d.error?.message, p.name, { seq: p.seq, next: p.next });
+      return new RipwinkleError(code, d.error?.message, p.name, { seq: p.seq, next: p.next });
     };
     switch (e.type) {
       case "step_failed":
@@ -660,7 +660,7 @@ export class Execution implements Context {
         this.abandon(e);
     }
     this.refused = true;
-    return new StepwellError(e.code, e.message);
+    return new RipwinkleError(e.code, e.message);
   }
 
   private async checked<T>(p: Promise<T>): Promise<T> {
@@ -786,14 +786,14 @@ export class Execution implements Context {
       if (this.cancelled || compensate) await this.startUnwind();
     }
     if (!this.unwind) {
-      const at = [...parts(failed!.error)].flatMap((e) => (e instanceof StepwellError && e.at ? [e.at] : []));
+      const at = [...parts(failed!.error)].flatMap((e) => (e instanceof RipwinkleError && e.at ? [e.at] : []));
       await this.finish({
         status: "dead", error: failure(failed!.error),
         ...(at.length > 0 && { failed_seqs: at.map((a) => a.seq), next_seq: Math.max(...at.map((a) => a.next)) }),
       });
     }
     const undone = await this.compensate();
-    if (undone.length > 0) await this.finish({ status: "dead", error: failure(new StepwellError("compensation_failed", undone.join("; "))) });
+    if (undone.length > 0) await this.finish({ status: "dead", error: failure(new RipwinkleError("compensation_failed", undone.join("; "))) });
     if (this.unwind!.reason !== "error") await this.finish({ status: "cancelled" });
     await this.finish({ status: "dead", error: failure(failed ? failed.error : new Error("the run failed before its compensations ran")) });
   }
@@ -806,7 +806,7 @@ export class Execution implements Context {
 
   /** Returns why the run cannot continue as a new one. */
   private async continueAs(input: unknown, compensate: boolean): Promise<unknown> {
-    if (compensate) return new StepwellError("invalid_state", "cannot continue as new: the run has steps with a compensation");
+    if (compensate) return new RipwinkleError("invalid_state", "cannot continue as new: the run has steps with a compensation");
     try {
       const body = { status: "continued", input: plain(input) };
       await this.checked(this.append());
@@ -815,7 +815,7 @@ export class Execution implements Context {
     } catch (e) {
       if (apiCode(e) === "invalid_state") {
         this.refused = true;
-        return new StepwellError("invalid_state", "cannot continue as new: " + (e as Error).message);
+        return new RipwinkleError("invalid_state", "cannot continue as new: " + (e as Error).message);
       }
       return e instanceof ApiError || e === exit || e instanceof Blocked || this.gone.signal.aborted ? this.refusal(e) : e;
     }
@@ -1014,7 +1014,7 @@ export class Execution implements Context {
   /** Issues a call and returns its position. undoKey is set for one that compensates. */
   private async issueHttp(name: string, r: HttpRequest, o: HttpOptions, undoKey?: string): Promise<Position | undefined> {
     if (o.readOnly || (o.key && (o.check || o.atMostOnce)) || (undoKey && compensated(o))) {
-      throw new StepwellError("invalid", "the options do not fit an HTTP call", name);
+      throw new RipwinkleError("invalid", "the options do not fit an HTTP call", name);
     }
     const undoing = undoKey !== undefined;
     const body = Buffer.from(r.body ?? "");
@@ -1069,7 +1069,7 @@ export class Execution implements Context {
       this.value(call);
       const { outcome, status } = call!.done!.data;
       if (outcome !== "answered" || Math.floor(status / 100) === 2) return;
-      if (!options.key || n >= attempts(options.retry)) throw new StepwellError("http_status", `the answer has status ${status}`);
+      if (!options.key || n >= attempts(options.retry)) throw new RipwinkleError("http_status", `the answer has status ${status}`);
       const p = this.take("sleep", u.name, `${u.key}:${n}`, false, true)!;
       if (this.result(p)) continue;
       await this.checkpoint();
@@ -1158,7 +1158,7 @@ export class Execution implements Context {
    * returns the value unrecorded, since no command can use it any more.
    */
   private marker<T>(name: string, value: (p?: Position) => T): T {
-    if (running.getStore() !== this) throw new Error("stepwell: a workflow command was used inside a step");
+    if (running.getStore() !== this) throw new Error("ripwinkle: a workflow command was used inside a step");
     const make = (p?: Position) => outside(() => value(p));
     if (this.ended) return make();
     try {

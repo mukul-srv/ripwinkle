@@ -18,7 +18,7 @@ import (
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func labDSN(flag string) string {
-	return cmp.Or(flag, os.Getenv("STEPWELL_DSN"), "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell") // NOSONAR: the local development database
+	return cmp.Or(flag, os.Getenv("RIPWINKLE_DSN"), "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle") // NOSONAR: the local development database
 }
 
 // scratch makes n schemas in the database and returns a URL for each.
@@ -35,12 +35,12 @@ func scratch(ctx context.Context, dsn string, n int) (dsns []string, drop func()
 	drop = func() {
 		for _, s := range schemas {
 			if _, err := pool.Exec(context.Background(), "DROP SCHEMA "+s+" CASCADE"); err != nil {
-				fmt.Fprintln(os.Stderr, "stepwell: drop schema:", err)
+				fmt.Fprintln(os.Stderr, "ripwinkle: drop schema:", err)
 			}
 		}
 		pool.Close()
 	}
-	name := fmt.Sprintf("stepwell_lab_%d", rand.Int64())
+	name := fmt.Sprintf("ripwinkle_lab_%d", rand.Int64())
 	for i := range n {
 		schema := fmt.Sprintf("%s_%d", name, i)
 		if _, err := pool.Exec(ctx, "CREATE SCHEMA "+schema); err != nil {

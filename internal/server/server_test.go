@@ -19,13 +19,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/telemetry"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/telemetry"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 var (
-	dsn      = "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
+	dsn      = "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle"
 	redisUp  = "redis://127.0.0.1:56379"
 	schemas  atomic.Int64
 	slots    = make(chan struct{}, 4) // of open stores: the server limits connections
@@ -33,10 +33,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
-	if v := os.Getenv("STEPWELL_TEST_DSN"); v != "" {
+	if v := os.Getenv("RIPWINKLE_TEST_DSN"); v != "" {
 		dsn = v
 	}
-	if v := os.Getenv("STEPWELL_TEST_REDIS"); v != "" {
+	if v := os.Getenv("RIPWINKLE_TEST_REDIS"); v != "" {
 		redisUp = v
 	}
 	opts, err := redis.ParseURL(redisUp)
@@ -74,7 +74,7 @@ func newStore(t *testing.T) *store.Store {
 	ctx := context.Background()
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
-	schema := fmt.Sprintf("stepwell_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
+	schema := fmt.Sprintf("ripwinkle_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
 	cfg.MaxConns = 10
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["synchronous_commit"] = "off" // speed only
@@ -148,7 +148,7 @@ func (a api) send(method, path string, body any, header map[string]string) respo
 	}
 	req, err := http.NewRequest(method, a.url+path, bytes.NewReader(raw))
 	must(a.t, err)
-	req.Header.Set("Stepwell-Protocol", "1")
+	req.Header.Set("Ripwinkle-Protocol", "1")
 	req.Header.Set("Content-Type", "application/json")
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
@@ -465,7 +465,7 @@ func TestStream(t *testing.T) {
 		defer cancel()
 		req, err := http.NewRequestWithContext(ctx, "GET", other.url+"/v1/stream", nil)
 		must(t, err)
-		req.Header.Set("Stepwell-Protocol", "1")
+		req.Header.Set("Ripwinkle-Protocol", "1")
 		res, err := http.DefaultClient.Do(req)
 		must(t, err)
 		defer res.Body.Close()
@@ -488,7 +488,7 @@ func TestAuth(t *testing.T) {
 	for want, header := range map[int]map[string]string{
 		403: {"Host": "evil.example:7233"},
 		415: {"Content-Type": "text/plain"},
-		400: {"Stepwell-Protocol": "2"},
+		400: {"Ripwinkle-Protocol": "2"},
 		201: {"Host": "localhost:7233"},
 	} {
 		if res := open.send("POST", "/v1/runs", obj{"workflow": "wf"}, header); res.status != want {

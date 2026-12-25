@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 const (
@@ -42,7 +42,7 @@ type Gateway struct {
 // New creates the spool directory.
 func New(st *store.Store, bus *wake.Bus, config Config, log *slog.Logger) (*Gateway, error) {
 	if len(config.Allow) == 0 {
-		return nil, errors.New("the gateway needs a list of allowed hosts: set STEPWELL_HTTP_ALLOW")
+		return nil, errors.New("the gateway needs a list of allowed hosts: set RIPWINKLE_HTTP_ALLOW")
 	}
 	if err := os.MkdirAll(config.Spool, 0o700); err != nil {
 		return nil, fmt.Errorf("spool: %w", err)

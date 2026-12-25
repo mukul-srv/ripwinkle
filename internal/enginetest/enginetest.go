@@ -15,9 +15,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/mukul-srv/stepwell/internal/server"
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/server"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 // Engine stops at the end of the test.
@@ -39,13 +39,13 @@ func New(t *testing.T) *Engine {
 		}
 	}
 	ctx := context.Background()
-	dsn := os.Getenv("STEPWELL_TEST_DSN")
+	dsn := os.Getenv("RIPWINKLE_TEST_DSN")
 	if dsn == "" {
-		dsn = "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
+		dsn = "postgres://ripwinkle:ripwinkle@127.0.0.1:55432/ripwinkle"
 	}
 	u, err := url.Parse(dsn)
 	must(err)
-	schema := fmt.Sprintf("stepwell_engine_%d", rand.Int64())
+	schema := fmt.Sprintf("ripwinkle_engine_%d", rand.Int64())
 	q := u.Query()
 	q.Set("search_path", schema)
 	q.Set("pool_max_conns", "6")

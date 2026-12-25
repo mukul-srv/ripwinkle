@@ -22,9 +22,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/telemetry"
-	"github.com/mukul-srv/stepwell/internal/wake"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/telemetry"
+	"github.com/mukul-srv/ripwinkle/internal/wake"
 )
 
 // MaxBody is the largest request body.
@@ -84,7 +84,7 @@ func (s *Server) Handler() http.Handler {
 			} else {
 				reply(w, status, body)
 			}
-			s.metrics.Add(telemetry.Series("stepwell_requests_total", "route", pattern,
+			s.metrics.Add(telemetry.Series("ripwinkle_requests_total", "route", pattern,
 				"status", strconv.Itoa(status), "code", code), 1)
 		}))
 	}
@@ -104,7 +104,7 @@ func (s *Server) Handler() http.Handler {
 	route("GET /v1/workers", read, s.listWorkers)
 	mux.Handle("GET /v1/stream", s.guard(read, func(w http.ResponseWriter, r *http.Request) {
 		// counted as it starts: it stays open for long
-		s.metrics.Add(telemetry.Series("stepwell_requests_total", "route", "GET /v1/stream", "status", "200", "code", ""), 1)
+		s.metrics.Add(telemetry.Series("ripwinkle_requests_total", "route", "GET /v1/stream", "status", "200", "code", ""), 1)
 		s.stream(w, r)
 	}))
 
@@ -165,8 +165,8 @@ func hostname(hostport string) string {
 // guard checks the protocol version and the token of an API request.
 func (s *Server) guard(allow role, next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if major, _, _ := strings.Cut(r.Header.Get("Stepwell-Protocol"), "."); major != "1" {
-			replyError(w, http.StatusBadRequest, "protocol_mismatch", "this server speaks Stepwell-Protocol: 1")
+		if major, _, _ := strings.Cut(r.Header.Get("Ripwinkle-Protocol"), "."); major != "1" {
+			replyError(w, http.StatusBadRequest, "protocol_mismatch", "this server speaks Ripwinkle-Protocol: 1")
 			return
 		}
 		if s.tokens != (Tokens{}) {

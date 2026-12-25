@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"cmp"
@@ -438,7 +438,13 @@ func (c *Context) compensate() (failed []string) {
 }
 
 // EffectsSchema creates the table that Tx and TxStep need in your database.
-const EffectsSchema = `CREATE TABLE IF NOT EXISTS stepwell_effects (
+// It renames the table of the project's old name, so no step runs twice.
+const EffectsSchema = `DO $$ BEGIN
+	IF to_regclass('ripwinkle_effects') IS NULL THEN
+		ALTER TABLE IF EXISTS stepwell_effects RENAME TO ripwinkle_effects;
+	END IF;
+END $$;
+CREATE TABLE IF NOT EXISTS ripwinkle_effects (
 	key text PRIMARY KEY,
 	result json,
 	created_at timestamptz NOT NULL DEFAULT now()
@@ -455,17 +461,17 @@ type DB interface {
 func Tx[O any](ctx context.Context, db DB, fn func(pgx.Tx) (O, error)) (out O, err error) {
 	key := Key(ctx)
 	if key == "" {
-		return out, Permanent(errors.New("stepwell: Tx outside a step"))
+		return out, Permanent(errors.New("ripwinkle: Tx outside a step"))
 	}
 	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		// waits for another attempt that is still in its transaction
-		tag, err := tx.Exec(ctx, `INSERT INTO stepwell_effects (key) VALUES ($1) ON CONFLICT DO NOTHING`, key)
+		tag, err := tx.Exec(ctx, `INSERT INTO ripwinkle_effects (key) VALUES ($1) ON CONFLICT DO NOTHING`, key)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
 			var raw []byte
-			if err := tx.QueryRow(ctx, `SELECT result FROM stepwell_effects WHERE key = $1`, key).Scan(&raw); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT result FROM ripwinkle_effects WHERE key = $1`, key).Scan(&raw); err != nil {
 				return err
 			}
 			out, err = decode[O](raw, nil)
@@ -478,7 +484,7 @@ func Tx[O any](ctx context.Context, db DB, fn func(pgx.Tx) (O, error)) (out O, e
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE stepwell_effects SET result = $2 WHERE key = $1`, key, raw)
+		_, err = tx.Exec(ctx, `UPDATE ripwinkle_effects SET result = $2 WHERE key = $1`, key, raw)
 		return err
 	})
 	return out, err

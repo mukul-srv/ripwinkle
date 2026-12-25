@@ -119,7 +119,7 @@ func (e *Engine) call(method, path string, body []byte) ([]byte, error) {
 		return nil, err
 	}
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Stepwell-Protocol", "1")
+	r.Header.Set("Ripwinkle-Protocol", "1")
 	res, err := http.DefaultClient.Do(r)
 	if err != nil {
 		return nil, err

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 // pollEvery is how long a poller waits without a hint: the bound on latency

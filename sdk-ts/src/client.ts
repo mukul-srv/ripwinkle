@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { ApiError, StepwellError, type Failure } from "./errors.ts";
+import { ApiError, RipwinkleError, type Failure } from "./errors.ts";
 import { millis, plain } from "./json.ts";
 
 /** The state of a run. */
@@ -60,7 +60,7 @@ export interface Request {
   tries?: number;
 }
 
-/** Talks to a Stepwell server. */
+/** Talks to a Ripwinkle server. */
 export class Client {
   readonly url: string;
   readonly token: string;
@@ -92,7 +92,7 @@ export class Client {
   }
 
   private async once(method: string, path: string, body: string | undefined, signal: AbortSignal): Promise<any> {
-    const headers: Record<string, string> = { "Stepwell-Protocol": "1", "Content-Type": "application/json" };
+    const headers: Record<string, string> = { "Ripwinkle-Protocol": "1", "Content-Type": "application/json" };
     if (this.token) headers.Authorization = "Bearer " + this.token;
     const res = await this.fetch(this.url + path, { method, headers, body, signal, redirect: "manual" });
     const text = await res.text();
@@ -131,7 +131,7 @@ export class Client {
 
   /**
    * Waits until the run ends, follows ContinueAsNew and returns the output. A run
-   * that did not succeed throws a StepwellError. A blocked run counts as ended,
+   * that did not succeed throws a RipwinkleError. A blocked run counts as ended,
    * with code "blocked".
    */
   async result<O = any>(id: string, signal?: AbortSignal): Promise<O> {
@@ -141,7 +141,7 @@ export class Client {
       const run: Run = await this.do("GET", `/v1/runs/${encodeURIComponent(id)}?follow=true`, undefined, { signal });
       if (run.status === "succeeded") return run.output;
       if (run.status === "dead" || run.status === "cancelled" || run.status === "blocked") {
-        throw new StepwellError((run.status === "dead" && run.error?.code) || run.status, run.error?.message ?? `the run is ${run.status}`);
+        throw new RipwinkleError((run.status === "dead" && run.error?.code) || run.status, run.error?.message ?? `the run is ${run.status}`);
       }
       await delay(pause, undefined, { signal });
     }
@@ -151,7 +151,7 @@ export class Client {
   async history(id: string): Promise<History> {
     const run = await this.get(id);
     const { events } = await this.do("GET", `/v1/runs/${encodeURIComponent(id)}/events`);
-    if (!events?.length) throw new Error("stepwell: the server no longer has the events of this run");
+    if (!events?.length) throw new Error("ripwinkle: the server no longer has the events of this run");
     return { run, events };
   }
 }

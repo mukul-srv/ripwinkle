@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Execution, silent, type Task } from "../src/context.ts";
 import { failure } from "../src/errors.ts";
-import { Client, ContinueAsNew, call, permanent, StepwellError, type Call, type Context, type HttpOptions, type StepInfo } from "../src/index.ts";
+import { Client, ContinueAsNew, call, permanent, RipwinkleError, type Call, type Context, type HttpOptions, type StepInfo } from "../src/index.ts";
 import { fingerprint, plain } from "../src/json.ts";
 
 const read = (file: string) => JSON.parse(readFileSync(new URL("../../testdata/conformance/" + file, import.meta.url), "utf8"));
@@ -57,7 +57,7 @@ class Script {
   private call(o: any): Call<any> {
     return call(o.name, o.input ?? null, async (_, step) => {
       if (!o.fail) return step.key;
-      const e = new StepwellError(o.fail.code, o.fail.message);
+      const e = new RipwinkleError(o.fail.code, o.fail.message);
       throw o.fail.permanent ? permanent(e) : e;
     }, {
       readOnly: o.mode === "readOnly",
@@ -108,7 +108,7 @@ class Script {
       case "continue":
         throw new ContinueAsNew(o.input);
       case "throw":
-        throw new StepwellError(o.code, o.message);
+        throw new RipwinkleError(o.code, o.message);
     }
     throw new Error("unknown op " + o.op);
   }

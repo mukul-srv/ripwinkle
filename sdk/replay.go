@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"bytes"
@@ -166,7 +166,7 @@ func (c *Client) History(ctx context.Context, id string) (*History, error) {
 		return nil, err
 	}
 	if len(h.Events) == 0 {
-		return nil, errors.New("stepwell: the server no longer has the events of this run")
+		return nil, errors.New("ripwinkle: the server no longer has the events of this run")
 	}
 	return h, nil
 }
@@ -176,7 +176,7 @@ func (c *Client) History(ctx context.Context, id string) (*History, error) {
 // may do more than the history has, and may end the run in another way.
 func Replay[I, O any](h *History, fn func(*Context, I) (O, error)) error {
 	if h == nil || h.Run == nil {
-		return errors.New("stepwell: no history")
+		return errors.New("ripwinkle: no history")
 	}
 	var t task
 	t.Run.ID, t.Run.Workflow, t.Run.Input = h.Run.ID, h.Run.Workflow, h.Run.Input
@@ -192,7 +192,7 @@ func Replay[I, O any](h *History, fn func(*Context, I) (O, error)) error {
 			From *int  `json:"from_seq"`
 		}
 		if err := json.Unmarshal(e.Data, &r); err != nil {
-			return fmt.Errorf("stepwell: reset event: %w", err)
+			return fmt.Errorf("ripwinkle: reset event: %w", err)
 		}
 		if r.From != nil {
 			t.Resets = append(t.Resets, *r.From)
@@ -215,13 +215,13 @@ func Replay[I, O any](h *History, fn func(*Context, I) (O, error)) error {
 	}
 	c := newReplay(t, live)
 	if !c.rerun(context.Background(), adapt(fn)) {
-		return errors.New("stepwell: the replay does not end")
+		return errors.New("ripwinkle: the replay does not end")
 	}
 	if c.replay.broken != "" {
 		return &Error{Code: "blocked", Message: c.replay.broken}
 	}
 	if p := c.unused(); c.replay.past != "" && p != nil {
-		return fmt.Errorf("stepwell: cannot check the history from %q on: the workflow %s first", p.name, c.replay.past)
+		return fmt.Errorf("ripwinkle: cannot check the history from %q on: the workflow %s first", p.name, c.replay.past)
 	}
 	return nil
 }

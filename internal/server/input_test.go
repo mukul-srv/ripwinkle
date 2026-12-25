@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/store"
 )
 
 func TestBadInputIs400(t *testing.T) {
@@ -17,7 +17,7 @@ func TestBadInputIs400(t *testing.T) {
 	send := func(ctx context.Context, method, path string, body io.Reader) (int, error) {
 		req, err := http.NewRequestWithContext(ctx, method, a.url+path, body)
 		must(t, err)
-		req.Header.Set("Stepwell-Protocol", "1")
+		req.Header.Set("Ripwinkle-Protocol", "1")
 		req.Header.Set("Content-Type", "application/json")
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {

@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { StepwellError, type Context } from "../../sdk-ts/src/index.ts";
+import { RipwinkleError, type Context } from "../../sdk-ts/src/index.ts";
 import type { Message, Model } from "./model.ts";
 
 export interface Goal {
@@ -70,13 +70,13 @@ export const agent = (model: Model, ledger: string) => async (c: Context, { goal
   for (;;) {
     // The input of the next call is counted only after it.
     const left = budget - used;
-    if (left <= 0) throw new StepwellError("budget", `the agent has used ${used} of ${budget} tokens`);
+    if (left <= 0) throw new RipwinkleError("budget", `the agent has used ${used} of ${budget} tokens`);
     const request = { system, messages, tools, max_tokens: Math.min(left, maxAnswer) };
     // a crash during the call can pay for it twice; atMostOnce would fail the run instead
     const answer = await c.step("model", request, (_, step) => model(request, step.signal), { timeout: 600_000 });
     used += answer.usage.input_tokens + answer.usage.output_tokens;
     if (answer.stop_reason === "end_turn") return answer.content.filter((b) => b.type === "text").map((b) => b.text).join("");
-    if (answer.stop_reason !== "tool_use") throw new StepwellError("model_stopped", `the model stopped: ${answer.stop_reason}`);
+    if (answer.stop_reason !== "tool_use") throw new RipwinkleError("model_stopped", `the model stopped: ${answer.stop_reason}`);
 
     const results: object[] = [];
     for (const { id, name, input } of answer.content.filter((b) => b.type === "tool_use")) {

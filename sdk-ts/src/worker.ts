@@ -62,7 +62,7 @@ export class Worker {
    * refuses this worker.
    */
   async run(signal: AbortSignal = new AbortController().signal): Promise<void> {
-    if (this.flows.size === 0) throw new Error("stepwell: no workflow is registered");
+    if (this.flows.size === 0) throw new Error("ripwinkle: no workflow is registered");
     const beating = new AbortController();
     const heart = this.beat(beating.signal);
     const runs = new Set<Promise<void>>();

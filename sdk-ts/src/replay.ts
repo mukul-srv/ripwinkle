@@ -1,6 +1,6 @@
 import type { History, StoredEvent } from "./client.ts";
 import { Execution, silent, type Task, type Workflow } from "./context.ts";
-import { StepwellError } from "./errors.ts";
+import { RipwinkleError } from "./errors.ts";
 
 /**
  * Checks that a workflow function can continue a run with this history: the
@@ -33,9 +33,9 @@ export async function replay(history: History, workflow: Workflow<any, any>): Pr
     events: live, resets, reset_positions: [...reset].map(([seq, fp]) => ({ seq, fp })),
   };
   const x = new Execution(null, silent, task);
-  if (!(await x.rerun(workflow))) throw new Error("stepwell: the replay does not end");
+  if (!(await x.rerun(workflow))) throw new Error("ripwinkle: the replay does not end");
   const { broken, past } = x.replay!;
-  if (broken) throw new StepwellError("blocked", broken);
+  if (broken) throw new RipwinkleError("blocked", broken);
   const left = x.unused();
-  if (past && left) throw new Error(`stepwell: cannot check the history from "${left.name}" on: the workflow ${past} first`);
+  if (past && left) throw new Error(`ripwinkle: cannot check the history from "${left.name}" on: the workflow ${past} first`);
 }

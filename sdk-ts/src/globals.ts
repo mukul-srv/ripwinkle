@@ -34,7 +34,7 @@ export function patchGlobals(): void {
       }),
     });
   const refuse = (what: string, use: string) => () => {
-    throw new Error(`stepwell: ${what} is not replayable in workflow code: use ${use}`);
+    throw new Error(`ripwinkle: ${what} is not replayable in workflow code: use ${use}`);
   };
 
   patch(Date, "now", (c) => c.now().getTime());

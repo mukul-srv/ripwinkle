@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"encoding/json"
@@ -76,7 +76,7 @@ type APIError struct {
 	Message string `json:"message"`
 }
 
-func (e *APIError) Error() string { return fmt.Sprintf("stepwell: %s: %s", e.Code, e.Message) }
+func (e *APIError) Error() string { return fmt.Sprintf("ripwinkle: %s: %s", e.Code, e.Message) }
 
 func apiCode(err error) string {
 	var e *APIError

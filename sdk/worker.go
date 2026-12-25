@@ -1,4 +1,4 @@
-package stepwell
+package ripwinkle
 
 import (
 	"context"
@@ -85,7 +85,7 @@ func adapt[I, O any](fn func(*Context, I) (O, error)) workflow {
 // if the server refuses this worker.
 func (w *Worker) Run(ctx context.Context) error {
 	if len(w.flows) == 0 {
-		return errors.New("stepwell: no workflow is registered")
+		return errors.New("ripwinkle: no workflow is registered")
 	}
 	beating, stopBeating := context.WithCancel(context.Background())
 	var heart, runs sync.WaitGroup

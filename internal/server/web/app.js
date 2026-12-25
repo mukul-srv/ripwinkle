@@ -1,4 +1,4 @@
-// The Stepwell dashboard. Run data is untrusted: it only ever becomes text
+// The Ripwinkle dashboard. Run data is untrusted: it only ever becomes text
 // nodes and attribute values set through the DOM, never markup.
 
 const STATUSES = ['queued', 'running', 'waiting', 'succeeded', 'dead', 'cancelled', 'blocked', 'continued'];
@@ -26,7 +26,7 @@ function h(tag, attrs = {}, ...children) {
 }
 
 const headers = () => ({
-  'Stepwell-Protocol': '1',
+  'Ripwinkle-Protocol': '1',
   'Content-Type': 'application/json',
   ...(token && { Authorization: 'Bearer ' + token }),
 });
@@ -63,8 +63,8 @@ function swap(box, ...nodes) {
 // changed reports whether data differs from what the box shows.
 function changed(box, data) {
   const json = JSON.stringify(data);
-  if (box.stepwellData === json) return false;
-  box.stepwellData = json;
+  if (box.ripwinkleData === json) return false;
+  box.ripwinkleData = json;
   return true;
 }
 

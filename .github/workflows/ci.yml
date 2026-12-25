@@ -27,8 +27,8 @@ jobs:
           echo "$files"
           test -z "$files"
       - run: go vet ./...
-      - name: stepwell vet
-        run: go run ./cmd/stepwell vet ./...
+      - name: ripwinkle vet
+        run: go run ./cmd/ripwinkle vet ./...
       - name: TypeScript SDK
         working-directory: sdk-ts
         run: |
@@ -38,6 +38,6 @@ jobs:
           npm test
       - run: go test -race ./...
       - name: chaos
-        run: go run ./cmd/stepwell chaos -runs 1000 -shards 2
+        run: go run ./cmd/ripwinkle chaos -runs 1000 -shards 2
       - name: server image
         run: docker compose --profile server up -d --build --wait

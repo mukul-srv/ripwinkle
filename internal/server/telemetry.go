@@ -5,8 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/telemetry"
+	"github.com/mukul-srv/ripwinkle/internal/store"
+	"github.com/mukul-srv/ripwinkle/internal/telemetry"
 )
 
 // scrape serves /metrics. Prometheus sends no protocol header, so this only
@@ -26,7 +26,7 @@ func (s *Server) scrape(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, c := range counts {
-			gauges[telemetry.Series("stepwell_runs", "queue", c.Queue, "status", c.Status)] += float64(c.Runs)
+			gauges[telemetry.Series("ripwinkle_runs", "queue", c.Queue, "status", c.Status)] += float64(c.Runs)
 		}
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
@@ -63,7 +63,7 @@ func (s *Server) traces(st *store.Store) func(context.Context) error {
 			for _, e := range ended {
 				switch err := export(ctx, e.Run); {
 				case errors.Is(err, telemetry.ErrRejected):
-					s.metrics.Add("stepwell_traces_dropped_total", 1)
+					s.metrics.Add("ripwinkle_traces_dropped_total", 1)
 					s.log.Warn("trace dropped", "run", e.Run, "error", err)
 				case err != nil && !errors.Is(err, store.ErrNotFound): // not found: pruned
 					return err // this run again in the next pass

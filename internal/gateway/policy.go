@@ -115,7 +115,7 @@ func (c Config) reachable(a netip.Addr) bool {
 	return !slices.ContainsFunc(refused, in) && (a.Is4() || publicV6.Contains(a))
 }
 
-const secretPrefix = "STEPWELL_SECRET_"
+const secretPrefix = "RIPWINKLE_SECRET_"
 
 var secretRE = regexp.MustCompile(`\{\{secret:([^{}]*)\}\}`)
 
