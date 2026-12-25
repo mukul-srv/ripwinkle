@@ -52,6 +52,9 @@ func (s *Server) longPoll(ctx context.Context, params store.ClaimParams, wait ti
 	if wait == 0 || params.Max <= 0 || len(params.Workflows) == 0 || params.WorkerID == "" {
 		return s.store.Claim(ctx, params) // which also reports what is invalid
 	}
+	if err := s.store.SeeWorker(ctx, params); err != nil {
+		return nil, err
+	}
 	sorted := slices.Sorted(slices.Values(params.Workflows))
 	w := &waiter{p: params, workflows: strings.Join(sorted, "\x00"), ch: make(chan claimResult, 1)}
 	s.mu.Lock()

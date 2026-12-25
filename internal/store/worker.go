@@ -63,6 +63,29 @@ const claimable = `queue = $1 AND status IN ('queued','waiting') AND workflow = 
 	AND NOT (cancel_reason IS NOT NULL AND unwind_at IS NULL -- the unwind waits for calls on the wire
 		AND EXISTS (SELECT 1 FROM http_calls c WHERE c.run_id = runs.id AND c.state = 'sending'))`
 
+// SeeWorker records that a worker asks for work. One that waits in a long poll
+// behind others of its kind gets no Claim of its own.
+func (s *Store) SeeWorker(ctx context.Context, p ClaimParams) error {
+	if p.Queue == "" {
+		p.Queue = defaultQueue
+	}
+	if tooLong(p.WorkerID, p.Queue) {
+		return fmt.Errorf("%w: claim", ErrInvalid)
+	}
+	s, err := s.place(ctx, p.Queue)
+	if err != nil {
+		return err
+	}
+	return s.seeWorker(ctx, p)
+}
+
+func (s *Store) seeWorker(ctx context.Context, p ClaimParams) error {
+	_, err := s.pool.Exec(ctx, `INSERT INTO workers (id, queue, workflows) VALUES ($1, $2, $3)
+		ON CONFLICT (id) DO UPDATE SET queue = $2, workflows = $3, last_seen_at = now()`,
+		p.WorkerID, p.Queue, p.Workflows)
+	return err
+}
+
 // Claim leases up to p.Max runs to a worker, raising each run's epoch.
 func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err error) {
 	if p.Queue == "" {
@@ -74,9 +97,7 @@ func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err err
 	if s, err = s.place(ctx, p.Queue); err != nil {
 		return nil, err
 	}
-	if _, err := s.pool.Exec(ctx, `INSERT INTO workers (id, queue, workflows) VALUES ($1, $2, $3)
-		ON CONFLICT (id) DO UPDATE SET queue = $2, workflows = $3, last_seen_at = now()`,
-		p.WorkerID, p.Queue, p.Workflows); err != nil {
+	if err := s.seeWorker(ctx, p); err != nil {
 		return nil, err
 	}
 	err = s.tx(ctx, func(tx pgx.Tx) (err error) {
