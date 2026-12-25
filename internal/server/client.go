@@ -112,7 +112,11 @@ func (s *Server) listRuns(r *http.Request) (int, any, error) {
 }
 
 func (s *Server) getRun(r *http.Request) (int, any, error) {
-	run, err := s.store.GetRun(r.Context(), r.PathValue("id"))
+	get := s.store.GetRun
+	if r.URL.Query().Get("follow") == "true" { // the newest run of the chain
+		get = s.store.HeadRun
+	}
+	run, err := get(r.Context(), r.PathValue("id"))
 	return http.StatusOK, run, err
 }
 
