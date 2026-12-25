@@ -235,7 +235,7 @@ for (const scheme of ['light', 'dark']) {
   test(`no accessibility violation, ${scheme}`, async ({ page, browserName }) => {
     // WebKit draws a dark native button, but reports the light grey of the old
     // one as its background (seen in a screenshot)
-    const wrong = (n) => browserName === 'webkit' && scheme === 'dark' && n.any[0]?.data?.bgColor === '#c0c0c0';
+    const wrong = (n) => browserName === 'webkit' && scheme === 'dark' && n.html.startsWith('<button') && n.any[0]?.data?.bgColor === '#c0c0c0';
     await page.emulateMedia({ colorScheme: scheme });
     const scan = async (where) => {
       const { violations } = await new AxeBuilder({ page }).analyze();

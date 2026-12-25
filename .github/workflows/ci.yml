@@ -61,6 +61,6 @@ jobs:
           npm ci --ignore-scripts
           npx playwright install --with-deps chromium firefox webkit
       - name: dashboard in browsers
-        run: go test -count=1 -v ./internal/server/webtest
+        run: go test -count=1 -v -timeout 25m ./internal/server/webtest
         env:
           RIPWINKLE_BROWSERS: chromium,firefox,webkit

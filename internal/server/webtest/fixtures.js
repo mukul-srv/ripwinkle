@@ -66,7 +66,7 @@ const test = base.test.extend({
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
       // a failed request is logged by the browser itself
-      if (m.type() === 'error' && !/Failed to load|ERR_|NetworkError|access control|Cross-Origin|Fetch API/.test(m.text())) {
+      if (m.type() === 'error' && !/Failed to load resource|NetworkError|access control|Cross-Origin|Fetch API/.test(m.text())) {
         errors.push(m.text());
       }
     });
