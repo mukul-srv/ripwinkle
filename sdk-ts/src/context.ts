@@ -264,7 +264,7 @@ const apiCode = (e: unknown) => (e instanceof ApiError ? e.code : "");
 const compensated = (o: StepOptions) => o.undo !== undefined || o.undoHttp !== undefined;
 const attempts = (r: Retry = {}) => r.attempts || 5;
 const retryDelay = ({ first = 1000, factor = 2, max = 300_000 }: Retry = {}, attempt: number) =>
-  millis(Math.random() * Math.min(first * factor ** (attempt - 1), max));
+  millis(Math.random() * Math.min(first * factor ** (attempt - 1), max)); // NOSONAR: retry jitter, not a secret
 
 function validate(o: StepOptions) {
   if ((o.readOnly && (o.atMostOnce || o.check || compensated(o))) || (o.atMostOnce && o.check)) {
@@ -905,7 +905,7 @@ export class Execution implements Context {
     const waiting = todo.filter((s) => !s.err && !this.result(s.pos));
     if (waiting.length === 0) return;
     if (waiting.some((s) => !s.pos.wait)) await this.release(); // interrupted: the worker stops, or the lease is lost
-    await this.suspend(waiting.map((s) => s.pos.wait!).reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a)));
+    await this.suspend(waiting.map((s) => s.pos.wait!).reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a))); // NOSONAR: waiting is not empty here
   }
 
   /** Calls f with a signal that aborts with the parent and after the timeout. */
@@ -1281,7 +1281,7 @@ export class Execution implements Context {
       if (p.name !== q.name) return `command ${i} is ${JSON.stringify(p.name)}, and ${JSON.stringify(q.name)} in the replay`;
       if (p.fp !== q.fp) return `command ${i}, ${JSON.stringify(p.name)}, has another input in the replay`;
     }
-    for (const field of Object.keys(ending).sort()) {
+    for (const field of Object.keys(ending).sort((a, b) => (a < b ? -1 : 1))) {
       // now and uuid give other values once the unwind has closed them
       if (field === "error" && this.unwind && this.unwind.reason !== "error") continue;
       const [one, two] = [ending[field], second[field]].map((v) => JSON.stringify(v) ?? "nothing");

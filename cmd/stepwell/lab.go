@@ -18,7 +18,7 @@ import (
 func quiet() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func labDSN(flag string) string {
-	return cmp.Or(flag, os.Getenv("STEPWELL_DSN"), "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell")
+	return cmp.Or(flag, os.Getenv("STEPWELL_DSN"), "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell") // NOSONAR: the local development database
 }
 
 // scratch makes n schemas in the database and returns a URL for each.

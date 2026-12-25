@@ -156,7 +156,7 @@ function runList(filter, extra = () => null) {
       data.runs.length ? h('ul', { class: 'cards' }, data.runs.map((r) => runCard(r, extra(r)))) : h('p', {}, 'No runs.'),
       data.next_cursor && want < 500 && h('button', {
         type: 'button', 'data-key': 'more',
-        onclick: (e) => { want += 50; act(e.target, () => {}); },
+        onclick: (e) => { want += 50; void act(e.target, () => {}); },
       }, 'Load more'),
       // shortcut: one page of 500 is the most shown; follow next_cursor if people need older runs
       data.next_cursor && want >= 500 && h('p', { class: 'muted' }, 'Showing the newest 500. Filter to find older runs.'));
@@ -176,7 +176,7 @@ function runsPage(params) {
       e.preventDefault();
       const query = new URLSearchParams([...new FormData(form)].filter(([, v]) => v));
       const next = '#/runs?' + query;
-      if (location.hash === next) show();
+      if (location.hash === next) void show();
       else location.hash = next;
     },
   }, h('label', {}, 'Status', status), field('workflow', 'Workflow'), field('queue', 'Queue'),
@@ -270,7 +270,7 @@ function runPage(id) {
     onsubmit: (e) => {
       e.preventDefault();
       const page = shown;
-      act(e.submitter || from, async () => {
+      void act(e.submitter || from, async () => {
         const text = input.value.trim();
         if (text) JSON.parse(text); // the text itself is sent, so large numbers stay exact
         const fork = await api(`/v1/runs/${encodeURIComponent(id)}/fork`, 'POST',
@@ -343,7 +343,7 @@ function queuesPage() {
         const body = { paused: paused.checked };
         for (const [field, , el] of inputs) if (el.value !== '') body[field] = Number(el.value);
         const page = shown;
-        act(e.submitter || paused, async () => {
+        void act(e.submitter || paused, async () => {
           await api('/v1/queues/' + encodeURIComponent(name), 'PUT', JSON.stringify(body));
           state.dirty = false;
           if (page === shown) say(`Saved ${name}.`);
@@ -409,7 +409,7 @@ async function refresh() {
 // A burst of events gives one fetch.
 let pending = 0;
 function hint() {
-  pending ||= setTimeout(() => { pending = 0; refresh(); }, 300);
+  pending ||= setTimeout(() => { pending = 0; void refresh(); }, 300);
 }
 
 // listen reads the event stream with fetch, because EventSource cannot send the
@@ -459,7 +459,7 @@ function login(problem, keep = false) {
     onsubmit: (e) => {
       e.preventDefault();
       token = field.value.trim();
-      start();
+      void start();
     },
   }, h('h1', {}, 'Log in'), h('label', {}, 'Token (admin or read)', field), h('p', {}, h('button', {}, 'Log in'))));
   field.focus();
@@ -478,17 +478,17 @@ async function start() {
   $('nav').hidden = false;
   $('logout').hidden = !token;
   stream = new AbortController();
-  listen(stream.signal);
+  void listen(stream.signal);
   await show();
 }
 
 window.addEventListener('hashchange', () => {
   if (!stream) return;
   if (location.hash === '#main') return; // the skip link
-  show();
+  void show();
 });
 $('skip').addEventListener('click', (e) => { e.preventDefault(); main.focus(); });
 $('logout').addEventListener('click', () => login(''));
 // stream events can be missing (see the protocol)
-setInterval(() => { if (stream && !document.hidden) refresh(); }, 10000);
-start();
+setInterval(() => { if (stream && !document.hidden) void refresh(); }, 10000);
+void start();

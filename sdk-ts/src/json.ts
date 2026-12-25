@@ -23,8 +23,8 @@ export function plain(value: unknown): any {
 export function canonical(v: any): string {
   if (Array.isArray(v)) return `[${v.map(canonical).join()}]`;
   if (v === null || typeof v !== "object") return JSON.stringify(v);
-  // sort() compares UTF-16 code units, as the RFC wants
-  return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join()}}`;
+  // this order is by UTF-16 code units, as the RFC wants
+  return `{${Object.keys(v).sort((a, b) => (a < b ? -1 : 1)).map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`).join()}}`;
 }
 
 export function fingerprint(kind: string, name: string, input: unknown): string {

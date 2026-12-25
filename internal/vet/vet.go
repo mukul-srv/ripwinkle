@@ -114,7 +114,7 @@ type checker struct {
 // load type-checks the packages against the export data that the go command
 // builds for their imports.
 func (c *checker) load(ctx context.Context, dir string, patterns []string) error {
-	cmd := exec.CommandContext(ctx, "go", append([]string{"list", "-export", "-deps",
+	cmd := exec.CommandContext(ctx, "go", append([]string{"list", "-export", "-deps", // NOSONAR: runs the go tool of the developer's own PATH
 		"-json=ImportPath,Dir,GoFiles,CgoFiles,Export,ImportMap,DepOnly", "--"}, patterns...)...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer

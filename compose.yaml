@@ -18,7 +18,7 @@ services:
     profiles: [server]
     build: .
     environment:
-      STEPWELL_DSN: postgres://stepwell:stepwell@postgres:5432/stepwell
+      STEPWELL_DSN: postgres://stepwell:stepwell@postgres:5432/stepwell # NOSONAR: local development password
       STEPWELL_REDIS: redis://redis:6379
       # a token for this machine only; set your own before the port is reachable by others
       STEPWELL_ADMIN_TOKEN: ${STEPWELL_ADMIN_TOKEN:-stepwell-dev}

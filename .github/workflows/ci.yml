@@ -32,7 +32,7 @@ jobs:
       - name: TypeScript SDK
         working-directory: sdk-ts
         run: |
-          npm ci
+          npm ci --ignore-scripts
           npm run typecheck
           npm run build
           npm test

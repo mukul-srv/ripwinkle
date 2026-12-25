@@ -92,7 +92,7 @@ func benchCase(ctx context.Context, out io.Writer, dsn string, shards, runs, ste
 	wg.Go(func() { api.Run(ctx) })
 	wg.Go(func() { _ = web.Serve(listener) })
 
-	client := stepwell.NewClient("http://"+listener.Addr().String(), "")
+	client := stepwell.NewClient("http://"+listener.Addr().String(), "") // NOSONAR: loopback
 	var opts []stepwell.Option
 	name := "effect"
 	if readOnly {

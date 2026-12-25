@@ -363,7 +363,7 @@ func chaos(ctx context.Context, args []string) error {
 		}
 		addr := listener.Addr().String()
 		listener.Close()
-		l.urls = append(l.urls, "http://"+addr)
+		l.urls = append(l.urls, "http://"+addr) // NOSONAR: loopback
 		servers = append(servers, &node{start: command("server"+strconv.Itoa(i), []string{
 			"STEPWELL_DSN=" + strings.Join(cutDSNs, " "), "STEPWELL_REDIS=" + redisURL.String(),
 			"STEPWELL_ADMIN_TOKEN=", "STEPWELL_WORKER_TOKEN=", "STEPWELL_READ_TOKEN=", "STEPWELL_HTTP_ALLOW=",

@@ -107,7 +107,7 @@ export class Worker {
   }
 
   private async claim(free: number, signal: AbortSignal): Promise<Task[]> {
-    const body = { worker_id: this.id, queue: this.options.queue, workflows: [...this.flows.keys()].sort(), max: free, wait_ms: claimWait };
+    const body = { worker_id: this.id, queue: this.options.queue, workflows: [...this.flows.keys()].sort((a, b) => (a < b ? -1 : 1)), max: free, wait_ms: claimWait };
     return (await this.client.do("POST", "/v1/worker/claim", body, { signal, timeout: claimWait + claimSlack, tries: 1 })).tasks ?? [];
   }
 
