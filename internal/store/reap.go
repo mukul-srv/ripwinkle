@@ -87,14 +87,17 @@ func (s *Store) ReapDeadlines(ctx context.Context) (int, error) {
 }
 
 // Prune deletes one small batch of succeeded, cancelled and continued runs
-// older than Retention, never next to an unfinished parent or child. Call it
-// until it returns 0.
+// older than Retention, never next to an unfinished parent or child, nor behind
+// a chain head that can still run, so that old IDs keep working. Call it until
+// it returns 0.
 func (s *Store) Prune(ctx context.Context) (int, error) {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM runs WHERE id IN (
 			SELECT id FROM runs r WHERE status IN ('succeeded','cancelled','continued')
 			AND finished_at < clock_timestamp() - $1::bigint * interval '1 millisecond'
 			AND NOT EXISTS (SELECT 1 FROM runs p WHERE p.id = r.parent_id AND p.`+unfinished+`)
 			AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_id = r.id AND c.`+unfinished+`)
+			AND coalesce(first_id, id) NOT IN (SELECT first_id FROM runs WHERE first_id IS NOT NULL
+				AND (status = 'dead' OR `+unfinished+`))
 			LIMIT $2 FOR UPDATE SKIP LOCKED)`, s.Retention.Milliseconds(), pruneBatch)
 	return int(tag.RowsAffected()), err
 }

@@ -673,3 +673,33 @@ func TestOutageDuringSweep(t *testing.T) {
 	must(t, err)
 	equal(t, n, 1)
 }
+
+func TestPruneKeepsLiveChain(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	ids := []string{task.Run.ID}
+	for range 2 {
+		next, err := s.Finish(ctx, task.Run.ID, task.Epoch, Result{Status: StatusContinued})
+		must(t, err)
+		ids = append(ids, next.ID)
+		task = claimOne(t, s)
+	}
+	prune := func(want int) {
+		t.Helper()
+		sql(t, s, `UPDATE runs SET finished_at = now() - interval '31 days' WHERE status <> 'running'`)
+		n, err := s.Prune(ctx)
+		must(t, err)
+		equal(t, n, want)
+	}
+	prune(0)
+	for _, id := range ids {
+		must(t, s.Signal(ctx, id, "go", nil, ""))
+	}
+	must(t, finish(s, task.Run.ID, task.Epoch, StatusDead, nil, nil))
+	prune(0) // a dead head can be retried
+	must(t, retry(s, task.Run.ID))
+	task = claimOne(t, s)
+	must(t, finish(s, task.Run.ID, task.Epoch, StatusSucceeded, nil, nil))
+	prune(3)
+}
