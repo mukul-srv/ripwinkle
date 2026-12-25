@@ -259,6 +259,10 @@ func (s *Store) ClaimCalls(ctx context.Context, gatewayID string, max, perHost i
 // called runs fn under the lock of the run and then of the call, if the caller's
 // epoch is still the call's. It is the only door for gateway writes.
 func (s *Store) called(ctx context.Context, c *Call, fn func(pgx.Tx, *Run, *callRow) error) error {
+	s, err := s.home(c.RunID)
+	if err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		r, err := lockRun(ctx, tx, c.RunID)
 		if err != nil {

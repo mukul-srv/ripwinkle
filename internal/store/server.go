@@ -3,10 +3,12 @@ package store
 // Schedules, workers and the other reads and writes only the server needs.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -55,10 +57,23 @@ func (s *Store) SetSchedule(ctx context.Context, sc Schedule, next NextTime) err
 	if err != nil {
 		return fmt.Errorf("%w: cron: %v", ErrInvalid, err)
 	}
-	if err := s.ensureQueue(ctx, sc.Queue); err != nil {
+	to, err := s.place(ctx, sc.Queue)
+	if err != nil {
 		return err
 	}
-	_, err = s.pool.Exec(ctx, `INSERT INTO schedules (name, cron, workflow, input, queue, overlap, next_at)
+	// A schedule lives with its queue, so a new queue can move it.
+	// shortcut: two changes of one schedule to different queues at the same time
+	// can leave both; the next change removes one
+	if _, err := each(s, func(s *Store) ([]string, error) {
+		if s.num == to.num {
+			return nil, nil
+		}
+		_, err := s.pool.Exec(ctx, `DELETE FROM schedules WHERE name = $1`, sc.Name)
+		return nil, err
+	}); err != nil {
+		return err
+	}
+	_, err = to.pool.Exec(ctx, `INSERT INTO schedules (name, cron, workflow, input, queue, overlap, next_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (name) DO UPDATE SET
 		next_at = CASE WHEN schedules.cron = $2 THEN schedules.next_at ELSE $7 END,
 		cron = $2, workflow = $3, input = $4, queue = $5, overlap = $6`,
@@ -67,12 +82,22 @@ func (s *Store) SetSchedule(ctx context.Context, sc Schedule, next NextTime) err
 }
 
 func (s *Store) ListSchedules(ctx context.Context) ([]*Schedule, error) {
-	return collect[Schedule](ctx, s.pool, `SELECT `+scheduleCols+` FROM schedules ORDER BY name`)
+	list, err := each(s, func(s *Store) ([]*Schedule, error) {
+		return collect[Schedule](ctx, s.pool, `SELECT `+scheduleCols+` FROM schedules`)
+	})
+	slices.SortFunc(list, func(a, b *Schedule) int { return cmp.Compare(a.Name, b.Name) })
+	return list, err
 }
 
 func (s *Store) DeleteSchedule(ctx context.Context, name string) error {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM schedules WHERE name = $1`, name)
-	if err == nil && tag.RowsAffected() == 0 {
+	gone, err := each(s, func(s *Store) ([]string, error) {
+		rows, err := s.pool.Query(ctx, `DELETE FROM schedules WHERE name = $1 RETURNING name`, name)
+		if err != nil {
+			return nil, err
+		}
+		return pgx.CollectRows(rows, pgx.RowTo[string])
+	})
+	if err == nil && len(gone) == 0 {
 		return ErrNotFound
 	}
 	return err
@@ -148,12 +173,19 @@ type Worker struct {
 }
 
 func (s *Store) ListWorkers(ctx context.Context) ([]*Worker, error) {
-	return collect[Worker](ctx, s.pool, `SELECT id, queue, workflows, last_seen_at FROM workers ORDER BY id`)
+	workers, err := each(s, func(s *Store) ([]*Worker, error) {
+		return collect[Worker](ctx, s.pool, `SELECT id, queue, workflows, last_seen_at FROM workers`)
+	})
+	slices.SortFunc(workers, func(a, b *Worker) int { return cmp.Compare(a.ID, b.ID) })
+	return workers, err
 }
 
 // NextWake is how long until the next run of a queue becomes due; ok is false
 // if none is waiting for a time.
 func (s *Store) NextWake(ctx context.Context, queue string) (d time.Duration, ok bool, err error) {
+	if s, err = s.place(ctx, queue); err != nil {
+		return 0, false, err
+	}
 	var ms float64
 	err = s.pool.QueryRow(ctx, `SELECT extract(epoch FROM run_at - clock_timestamp())::float8 * 1000 FROM runs
 		WHERE queue = $1 AND status IN ('queued','waiting') AND run_at > clock_timestamp() AND run_at < 'infinity'
@@ -164,9 +196,23 @@ func (s *Store) NextWake(ctx context.Context, queue string) (d time.Duration, ok
 	return time.Duration(ms * float64(time.Millisecond)), err == nil, err
 }
 
-// Ping checks that Postgres answers and has the schema.
-func (s *Store) Ping(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, `SELECT 1 FROM schema_version`)
+// Ping checks that Postgres answers and has the schema. One shard is enough: a
+// server that some shards cannot reach is still needed for the others.
+func (s *Store) Ping(ctx context.Context) (err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make(chan error, len(s.shards))
+	for _, one := range s.shards {
+		go func() {
+			_, err := one.pool.Exec(ctx, `SELECT 1 FROM schema_version`)
+			answers <- err
+		}()
+	}
+	for range s.shards {
+		if err = <-answers; err == nil {
+			return nil
+		}
+	}
 	return err
 }
 
@@ -178,6 +224,10 @@ func (s *Store) SynchronousCommit(ctx context.Context) (v string, err error) {
 
 // HeadRun returns the newest run of the chain that id belongs to.
 func (s *Store) HeadRun(ctx context.Context, id string) (*Run, error) {
+	s, err := s.home(id)
+	if err != nil {
+		return nil, err
+	}
 	runs, err := collect[Run](ctx, s.pool, `WITH chain AS (SELECT coalesce(
 			(SELECT first_id FROM runs WHERE id = $1), $1) AS first)
 		SELECT `+runCols+` FROM runs, chain WHERE status <> 'continued' AND (id = first OR first_id = first)`, id)

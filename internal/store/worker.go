@@ -70,7 +70,7 @@ func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err err
 	if p.WorkerID == "" || p.Max <= 0 || len(p.Workflows) == 0 || tooLong(p.WorkerID, p.Queue) {
 		return nil, fmt.Errorf("%w: claim", ErrInvalid)
 	}
-	if err := s.ensureQueue(ctx, p.Queue); err != nil {
+	if s, err = s.place(ctx, p.Queue); err != nil {
 		return nil, err
 	}
 	if _, err := s.pool.Exec(ctx, `INSERT INTO workers (id, queue, workflows) VALUES ($1, $2, $3)
@@ -321,6 +321,34 @@ type Unwind struct {
 // run it holds. lost lists the others, unwind the held runs that must start an
 // unwind. A claim the worker does not list, so never received, is released.
 func (s *Store) Heartbeat(ctx context.Context, workerID string, leases []Lease) (lost []string, unwind []Unwind, err error) {
+	// All runs of a worker come from one queue, so from one shard. Without a run
+	// the shard is unknown.
+	held := map[int][]Lease{}
+	for _, l := range leases {
+		held[shardOf(l.RunID)] = append(held[shardOf(l.RunID)], l)
+	}
+	if len(leases) == 0 {
+		_, err := each(s, func(s *Store) ([]string, error) {
+			_, _, err := s.heartbeat(ctx, workerID, nil)
+			return nil, err
+		})
+		return nil, nil, err
+	}
+	for n, leases := range held {
+		s, err := s.on(n)
+		if err != nil {
+			return nil, nil, err
+		}
+		l, u, err := s.heartbeat(ctx, workerID, leases)
+		if err != nil {
+			return nil, nil, err
+		}
+		lost, unwind = append(lost, l...), append(unwind, u...)
+	}
+	return lost, unwind, nil
+}
+
+func (s *Store) heartbeat(ctx context.Context, workerID string, leases []Lease) (lost []string, unwind []Unwind, err error) {
 	if _, err := s.pool.Exec(ctx, `UPDATE workers SET last_seen_at = now() WHERE id = $1`, workerID); err != nil {
 		return nil, nil, err
 	}
@@ -506,6 +534,9 @@ func admit(r *Run, old []*Event, e NewEvent, data json.RawMessage) (*Event, erro
 // For unwind_started the worker's data is {seen}, the store fills in the rest and
 // Seq is ignored.
 func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, events []NewEvent) (stored []*Event, err error) {
+	if s, err = s.home(runID); err != nil {
+		return nil, err
+	}
 	if batchable(events) {
 		if stored, err = s.writes.append(ctx, runID, epoch, events); !errors.Is(err, errAlone) {
 			return stored, err
@@ -584,7 +615,8 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 // StartChild creates the child run and child_started in one transaction. A
 // repeat for the same position returns the child that already exists. An empty
 // queue means the parent's queue. The child of a run with a pending cancel is
-// cancelled at once, unless detached.
+// cancelled at once, unless detached. If the queue is on another shard, the child
+// itself is created there a moment later, by Deliver.
 func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq int, name, fp string, n NewRun) (child *Run, err error) {
 	if seq < 0 || seq >= math.MaxInt32 || n.IdempotencyKey != "" {
 		// with a key the child could be someone else's run, and never report back
@@ -600,8 +632,22 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 	if err := n.normalize(); err != nil {
 		return nil, err
 	}
-	if err := s.ensureQueue(ctx, n.Queue); err != nil {
+	if s, err = s.home(runID); err != nil {
 		return nil, err
+	}
+	to, err := s.place(ctx, n.Queue)
+	if err != nil {
+		return nil, err
+	}
+	far, full := to.num != s.num, false
+	if far { // no answer is no reason to wait: the outbox will
+		c, cancel := context.WithTimeout(ctx, time.Second)
+		full, _ = isFull(c, to.pool, n.Queue)
+		cancel()
+	}
+	started := func(id string) *Run { // a child that may not have arrived yet
+		return &Run{ID: id, Workflow: n.Workflow, Queue: n.Queue, Status: StatusQueued, Input: n.Input,
+			Priority: n.Priority, MaxCrashes: *n.MaxCrashes, ParentID: &runID, ParentSeq: &seq, Detached: n.Detached}
 	}
 	// the parent lock is for a child that ends at once
 	err = s.leased(ctx, runID, epoch, true, func(tx pgx.Tx, r *Run) error {
@@ -615,6 +661,10 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 				json.Unmarshal(old[0].Data, &d) != nil {
 				return fmt.Errorf("%w: position %d is %s %q", ErrInvalidState, seq, kind(old[0].Type), old[0].Name)
 			}
+			if shardOf(d.ChildRunID) != s.num {
+				child = started(d.ChildRunID)
+				return nil
+			}
 			child, err = getRun(ctx, tx, d.ChildRunID, "")
 			return err
 		}
@@ -624,14 +674,30 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 		if r.HistoryLen >= MaxHistory || r.HistoryBytes >= MaxHistoryBytes {
 			return ErrHistoryFull
 		}
-		if child, _, err = insertRun(ctx, tx, n, &r.ID, &seq); err != nil {
+		if full {
+			return ErrQueueFull
+		}
+		if far {
+			id, err := to.newID(ctx, tx)
+			if err != nil {
+				return err
+			}
+			child = started(id)
+			if err := send(ctx, tx, to.num, r.ID, msgCreate, message{Child: id, Parent: r.ID, Seq: seq, Run: &n}); err != nil {
+				return err
+			}
+		} else if child, _, err = insertRun(ctx, tx, n, &r.ID, &seq); err != nil {
 			return err
 		}
-		if _, err = addEvent(ctx, tx, r, &seq, "child_started", name, fp, childData{ChildRunID: child.ID}); err != nil {
+		if _, err = addEvent(ctx, tx, r, &seq, "child_started", name, fp,
+			childData{ChildRunID: child.ID, Detached: n.Detached}); err != nil {
 			return err
 		}
 		if r.CancelReason == nil || n.Detached {
 			return nil
+		}
+		if far {
+			return send(ctx, tx, to.num, r.ID, msgCancel, message{Child: child.ID, Parent: r.ID})
 		}
 		if err := requestCancel(ctx, tx, child, reasonCancel, true); err != nil {
 			return err
@@ -792,7 +858,11 @@ func mayContinue(ctx context.Context, tx pgx.Tx, r *Run) error {
 		AND `+unfinished+`)`, r.ID).Scan(&children); err != nil {
 		return err
 	}
-	if children {
+	far, err := farChildren(ctx, tx, r.ID, true)
+	if err != nil {
+		return err
+	}
+	if children || len(far) > 0 {
 		return fmt.Errorf("%w: continue with unfinished children", ErrInvalidState)
 	}
 	var calls bool

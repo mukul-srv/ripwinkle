@@ -80,6 +80,15 @@ func cascade(ctx context.Context, tx pgx.Tx, parentID string) error {
 			}
 		}
 	}
+	far, err := farChildren(ctx, tx, parentID, false)
+	if err != nil {
+		return err
+	}
+	for _, id := range far {
+		if err := send(ctx, tx, shardOf(id), parentID, msgCancel, message{Child: id, Parent: parentID}); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

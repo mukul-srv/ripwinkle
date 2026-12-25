@@ -42,11 +42,16 @@ func newStore(t *testing.T) *Store {
 	t.Helper()
 	slots <- struct{}{}
 	t.Cleanup(func() { <-slots })
+	return New(newDatabase(t, 16))
+}
 
+// newDatabase returns a pool on a new schema, dropped when the test ends.
+func newDatabase(t *testing.T, conns int32) *pgxpool.Pool {
+	t.Helper()
 	cfg, err := pgxpool.ParseConfig(dsn)
 	must(t, err)
 	schema := fmt.Sprintf("stepwell_test_%d_%d", time.Now().UnixNano(), schemas.Add(1))
-	cfg.MaxConns = 16
+	cfg.MaxConns = conns
 	cfg.ConnConfig.RuntimeParams["search_path"] = schema
 	cfg.ConnConfig.RuntimeParams["synchronous_commit"] = "off" // speed only
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -60,7 +65,7 @@ func newStore(t *testing.T) *Store {
 		}
 	})
 	must(t, Migrate(ctx, pool))
-	return New(pool)
+	return pool
 }
 
 func must(t testing.TB, err error) {

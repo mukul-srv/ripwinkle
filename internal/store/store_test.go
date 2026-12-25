@@ -11,7 +11,8 @@ import (
 func TestMigrateIsSafeConcurrently(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	sql(t, s, `DROP TABLE runs, events, queues, signals, schedules, workers, schema_version, reaper, http_calls CASCADE`)
+	sql(t, s, `DROP TABLE runs, events, queues, signals, schedules, workers, schema_version, reaper, http_calls, shard, outbox CASCADE`)
+	sql(t, s, `DROP FUNCTION new_run_id`)
 	sql(t, s, `DROP FUNCTION runs_sort_at`)
 	var wg sync.WaitGroup
 	for range 8 {
