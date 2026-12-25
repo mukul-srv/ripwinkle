@@ -163,6 +163,10 @@ func liveHistory(ctx context.Context, q querier, runID string) ([]*Event, error)
 
 // Events returns every event of a run with id > after, oldest first.
 func (s *Store) Events(ctx context.Context, runID string, after int64) ([]*Event, error) {
+	s, err := s.home(runID)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := s.GetRun(ctx, runID); err != nil {
 		return nil, err
 	}
@@ -171,6 +175,10 @@ func (s *Store) Events(ctx context.Context, runID string, after int64) ([]*Event
 }
 
 func (s *Store) LiveHistory(ctx context.Context, runID string) ([]*Event, error) {
+	s, err := s.home(runID)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := s.GetRun(ctx, runID); err != nil {
 		return nil, err
 	}

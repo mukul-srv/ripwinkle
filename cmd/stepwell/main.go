@@ -64,7 +64,8 @@ func run(ctx context.Context, args []string) error {
 		return errors.New("usage: stepwell serve|gateway|migrate [flags], or stepwell vet [packages]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	dsn := flags.String("dsn", "", "Postgres URL (STEPWELL_DSN)")
+	dsn := flags.String("dsn", "", "Postgres URL, or the URLs of all shards in a fixed order, "+
+		"separated by spaces (STEPWELL_DSN)")
 	var addr, redis, allow, private, secrets, spool string
 	if args[0] == "serve" {
 		flags.StringVar(&addr, "addr", "", "listen address (STEPWELL_ADDR, default 127.0.0.1:7233)")
@@ -95,20 +96,28 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	config, err := pgxpool.ParseConfig(*dsn)
+	var pools []*pgxpool.Pool
+	for _, one := range databases(*dsn) {
+		config, err := pgxpool.ParseConfig(one)
+		if err != nil {
+			return err
+		}
+		if !strings.Contains(one, "pool_max_conns") {
+			config.MaxConns = 20
+		}
+		pool, err := pgxpool.NewWithConfig(ctx, config)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		// migrations only add, and servers take turns
+		if err := store.Migrate(ctx, pool); err != nil {
+			return err
+		}
+		pools = append(pools, pool)
+	}
+	st, err := store.Open(ctx, pools...)
 	if err != nil {
-		return err
-	}
-	if !strings.Contains(*dsn, "pool_max_conns") {
-		config.MaxConns = 20
-	}
-	pool, err := pgxpool.NewWithConfig(ctx, config)
-	if err != nil {
-		return err
-	}
-	defer pool.Close()
-	// migrations only add, and servers take turns
-	if err := store.Migrate(ctx, pool); err != nil {
 		return err
 	}
 	redis = cmp.Or(redis, os.Getenv("STEPWELL_REDIS"))
@@ -116,9 +125,18 @@ func run(ctx context.Context, args []string) error {
 	case "migrate":
 		return nil
 	case "gateway":
-		return runGateway(ctx, store.New(pool), redis, calls)
+		return runGateway(ctx, st, redis, calls)
 	}
-	return serve(ctx, store.New(pool), cmp.Or(addr, os.Getenv("STEPWELL_ADDR"), "127.0.0.1:7233"), redis, calls)
+	return serve(ctx, st, cmp.Or(addr, os.Getenv("STEPWELL_ADDR"), "127.0.0.1:7233"), redis, calls)
+}
+
+// databases splits a list of URLs. A key=value DSN has spaces of its own, so it
+// is always one database.
+func databases(dsn string) []string {
+	if strings.HasPrefix(strings.TrimSpace(dsn), "postgres") && strings.Contains(dsn, "://") {
+		return strings.Fields(dsn)
+	}
+	return []string{dsn}
 }
 
 func check(ctx context.Context, packages []string) error {
@@ -164,12 +182,14 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls ga
 	if tokens == (server.Tokens{}) && !server.Loopback(host) {
 		return errors.New("without tokens the server listens on loopback only: set STEPWELL_ADMIN_TOKEN")
 	}
-	setting, err := st.SynchronousCommit(ctx)
-	if err != nil {
-		return err
-	}
-	if setting == "off" {
-		log.Warn("synchronous_commit is off: a Postgres crash can lose recorded results")
+	for _, one := range st.Shards() {
+		setting, err := one.SynchronousCommit(ctx)
+		if err != nil {
+			return err
+		}
+		if setting == "off" {
+			log.Warn("synchronous_commit is off: a Postgres crash can lose recorded results", "shard", one.Num())
+		}
 	}
 	bus, err := wake.New(redisURL)
 	if err != nil {

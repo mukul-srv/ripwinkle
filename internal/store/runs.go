@@ -8,6 +8,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -24,6 +25,8 @@ type NewRun struct {
 	Deadline       time.Duration // from now; 0 means none
 	MaxCrashes     *int          // nil means 5
 	Detached       bool          // a child that is not cancelled with its parent
+
+	id string // set for a child from another shard, whose ID its parent knows
 }
 
 // maxName bounds every string that is indexed: a btree entry holds about 2700
@@ -50,20 +53,13 @@ func (n *NewRun) normalize() (err error) {
 	return err
 }
 
-// ensureQueue creates the queue row on first use. It runs outside any
-// transaction, so that it never waits while a run row is locked.
-func (s *Store) ensureQueue(ctx context.Context, name string) error {
-	_, err := s.pool.Exec(ctx, `INSERT INTO queues (name) VALUES ($1) ON CONFLICT DO NOTHING`, name)
-	return err
-}
-
 // CreateRun returns the new run, or with created = false the run that already
 // has this queue, workflow and idempotency key (the newest of its chain).
 func (s *Store) CreateRun(ctx context.Context, n NewRun) (run *Run, created bool, err error) {
 	if err := n.normalize(); err != nil {
 		return nil, false, err
 	}
-	if err := s.ensureQueue(ctx, n.Queue); err != nil {
+	if s, err = s.place(ctx, n.Queue); err != nil {
 		return nil, false, err
 	}
 	err = s.tx(ctx, func(tx pgx.Tx) error {
@@ -74,6 +70,15 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (run *Run, created bool
 		return nil, false, err
 	}
 	return run, created, nil
+}
+
+// isFull reports whether a queue has reached its max_depth. That is backpressure,
+// not a hard cap: concurrent creates do not lock the queue, so they can overshoot
+// it by a few runs.
+func isFull(ctx context.Context, q querier, queue string) (full bool, err error) {
+	err = q.QueryRow(ctx, `SELECT coalesce((SELECT count(*) FROM runs WHERE queue = q.name AND status = 'queued')
+		>= q.max_depth, false) FROM queues q WHERE name = $1`, queue).Scan(&full)
+	return full, err
 }
 
 func insertRun(ctx context.Context, tx pgx.Tx, n NewRun, parentID *string, parentSeq *int) (*Run, bool, error) {
@@ -97,26 +102,24 @@ func insertRun(ctx context.Context, tx pgx.Tx, n NewRun, parentID *string, paren
 			return r, false, err
 		}
 	}
-	// max_depth is backpressure, not a hard cap: concurrent creates do not lock
-	// the queue, so they can overshoot it by a few runs.
-	var full bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT count(*) FROM runs WHERE queue = q.name AND status = 'queued')
-		>= q.max_depth, false) FROM queues q WHERE name = $1`, n.Queue).Scan(&full); err != nil {
-		return nil, false, err
-	}
-	if full {
-		return nil, false, ErrQueueFull
+	if n.id == "" { // StartChild has checked for the others
+		if full, err := isFull(ctx, tx, n.Queue); err != nil {
+			return nil, false, err
+		} else if full {
+			return nil, false, ErrQueueFull
+		}
 	}
 	runs, err := collect[Run](ctx, tx, `INSERT INTO runs
 		(workflow, queue, input, priority, idempotency_key, concurrency_key, max_crashes, parent_id, parent_seq,
-		 run_at, deadline_at, detached)
+		 run_at, deadline_at, detached, id)
 		VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7, $8, $9,
 		 clock_timestamp() + $10::bigint * interval '1 millisecond',
-		 CASE WHEN $11::bigint > 0 THEN clock_timestamp() + $11::bigint * interval '1 millisecond' END, $12)
+		 CASE WHEN $11::bigint > 0 THEN clock_timestamp() + $11::bigint * interval '1 millisecond' END, $12,
+		 coalesce(nullif($13, ''), new_run_id()))
 		ON CONFLICT (queue, workflow, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
 		RETURNING `+runCols,
 		n.Workflow, n.Queue, n.Input, n.Priority, n.IdempotencyKey, n.ConcurrencyKey, *n.MaxCrashes,
-		parentID, parentSeq, n.Delay.Milliseconds(), n.Deadline.Milliseconds(), n.Detached)
+		parentID, parentSeq, n.Delay.Milliseconds(), n.Deadline.Milliseconds(), n.Detached, n.id)
 	if err != nil {
 		return nil, false, err
 	}
@@ -134,6 +137,10 @@ func insertRun(ctx context.Context, tx pgx.Tx, n NewRun, parentID *string, paren
 }
 
 func (s *Store) GetRun(ctx context.Context, id string) (*Run, error) {
+	s, err := s.home(id)
+	if err != nil {
+		return nil, err
+	}
 	return getRun(ctx, s.pool, id, "")
 }
 
@@ -143,30 +150,61 @@ type RunFilter struct {
 	Limit                   int    // default 50, at most 500
 }
 
-// ListRuns returns runs newest first. next is empty on the last page.
+// ListRuns returns runs newest first. next is empty on the last page. The cursor
+// has the lowest num seen so far on each shard, 0 for none.
 func (s *Store) ListRuns(ctx context.Context, f RunFilter) (runs []*Run, next string, err error) {
-	var before int64
+	before := make([]int64, len(s.shards))
 	if f.Cursor != "" {
-		if before, err = strconv.ParseInt(f.Cursor, 10, 64); err != nil || before <= 0 {
+		parts := strings.Split(f.Cursor, ",")
+		if len(parts) != len(before) {
 			return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
+		}
+		for i, part := range parts {
+			if before[i], err = strconv.ParseInt(part, 10, 64); err != nil || before[i] < 0 || part == "0" && len(parts) == 1 {
+				return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
+			}
 		}
 	}
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
 	f.Limit = min(f.Limit, 500)
-	runs, err = collect[Run](ctx, s.pool, `SELECT `+runCols+` FROM runs
-		WHERE ($1 = '' OR status = $1) AND ($2 = '' OR workflow = $2) AND ($3 = '' OR queue = $3)
-		AND ($4::bigint = 0 OR num < $4) ORDER BY num DESC LIMIT $5`,
-		f.Status, f.Workflow, f.Queue, before, f.Limit+1)
+	only, known := s.placed.Load(f.Queue) // the other shards have none, and may be down
+	pages, err := each(s, func(s *Store) ([][]*Run, error) {
+		if known && only != s.num {
+			return [][]*Run{nil}, nil
+		}
+		page, err := collect[Run](ctx, s.pool, `SELECT `+runCols+` FROM runs
+			WHERE ($1 = '' OR status = $1) AND ($2 = '' OR workflow = $2) AND ($3 = '' OR queue = $3)
+			AND ($4::bigint = 0 OR num < $4) ORDER BY num DESC LIMIT $5`,
+			f.Status, f.Workflow, f.Queue, before[s.num], f.Limit+1)
+		return [][]*Run{page}, err
+	})
 	if err != nil {
 		return nil, "", err
 	}
-	if len(runs) > f.Limit {
-		runs = runs[:f.Limit]
-		next = strconv.FormatInt(runs[f.Limit-1].Num, 10)
+	runs = []*Run{}
+	for {
+		newest := -1
+		for i, page := range pages {
+			if len(page) > 0 && (newest < 0 || page[0].CreatedAt.After(pages[newest][0].CreatedAt)) {
+				newest = i
+			}
+		}
+		if newest < 0 {
+			return runs, "", nil
+		}
+		if len(runs) == f.Limit {
+			break
+		}
+		r := pages[newest][0]
+		runs, pages[newest], before[newest] = append(runs, r), pages[newest][1:], r.Num
 	}
-	return runs, next, nil
+	parts := make([]string, len(before))
+	for i, num := range before {
+		parts[i] = strconv.FormatInt(num, 10)
+	}
+	return runs, strings.Join(parts, ","), nil
 }
 
 // end moves a locked run to succeeded, dead, cancelled or blocked. Every such
@@ -204,20 +242,37 @@ type childData struct {
 	Result     json.RawMessage `json:"result,omitempty"`
 	Error      json.RawMessage `json:"error,omitempty"`
 	ByParent   bool            `json:"by_parent,omitempty"`
+	Detached   bool            `json:"detached,omitempty"` // of child_started
 }
 
-// childDone records the result on the parent and wakes it. It does nothing if
+// childDone reports the end of a child to its parent, which may be on another
+// shard.
+func childDone(ctx context.Context, tx pgx.Tx, child *Run) (err error) {
+	d := childData{ChildRunID: child.ID, Status: child.Status, Result: child.Output, Error: child.Error}
+	if child.CancelReason != nil {
+		if d.ByParent, err = cancelledByParent(ctx, tx, child.chainID()); err != nil {
+			return err
+		}
+	}
+	if to := shardOf(*child.ParentID); to != shardOf(child.ID) {
+		return send(ctx, tx, to, child.ID, msgDone,
+			message{Child: child.chainID(), Parent: *child.ParentID, Seq: *child.ParentSeq, Done: &d})
+	}
+	return recordDone(ctx, tx, *child.ParentID, *child.ParentSeq, child.chainID(), d)
+}
+
+// recordDone writes child_done on the parent and wakes it. It does nothing if
 // the parent's live history no longer waits for this child (reset, or a retried
 // child that already reported).
-func childDone(ctx context.Context, tx pgx.Tx, child *Run) error {
-	parent, err := lockRun(ctx, tx, *child.ParentID)
+func recordDone(ctx context.Context, tx pgx.Tx, parentID string, seq int, chainID string, done childData) error {
+	parent, err := lockRun(ctx, tx, parentID)
 	if errors.Is(err, ErrNotFound) {
 		return nil // pruned
 	}
 	if err != nil {
 		return err
 	}
-	evs, err := liveEvents(ctx, tx, parent.ID, []int{*child.ParentSeq})
+	evs, err := liveEvents(ctx, tx, parent.ID, []int{seq})
 	if err != nil {
 		return err
 	}
@@ -228,21 +283,14 @@ func childDone(ctx context.Context, tx pgx.Tx, child *Run) error {
 		}
 		var d childData
 		// child_started names the first run of the chain
-		if e.Type == "child_started" && json.Unmarshal(e.Data, &d) == nil && d.ChildRunID == child.chainID() {
+		if e.Type == "child_started" && json.Unmarshal(e.Data, &d) == nil && d.ChildRunID == chainID {
 			started = e
 		}
 	}
 	if started == nil {
 		return nil
 	}
-	byParent := false
-	if child.CancelReason != nil {
-		if byParent, err = cancelledByParent(ctx, tx, child.chainID()); err != nil {
-			return err
-		}
-	}
-	if _, err := addEvent(ctx, tx, parent, child.ParentSeq, "child_done", started.Name, started.FP,
-		childData{child.ID, child.Status, child.Output, child.Error, byParent}); err != nil {
+	if _, err := addEvent(ctx, tx, parent, &seq, "child_done", started.Name, started.FP, done); err != nil {
 		return err
 	}
 	return wakeRun(ctx, tx, parent.ID)
@@ -294,6 +342,10 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 	if deadline < 0 {
 		return fmt.Errorf("%w: deadline", ErrInvalid)
 	}
+	s, err := s.home(id)
+	if err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		if err := lockParent(ctx, tx, id); err != nil {
 			return err
@@ -329,6 +381,13 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 			}
 		}
 		if !keep {
+			if r.Status == StatusDead || r.CancelReason != nil { // they are cancelled, but how they ended decides what to reset
+				if far, err := farChildren(ctx, tx, id, true); err != nil {
+					return err
+				} else if len(far) > 0 {
+					return fmt.Errorf("%w: child %s on another shard has not ended yet", ErrInvalidState, far[0])
+				}
+			}
 			evs, err := liveEvents(ctx, tx, id, nil)
 			if err != nil {
 				return err
@@ -412,6 +471,9 @@ func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from *int) error 
 func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.RawMessage) (fork *Run, err error) {
 	if fromSeq < 0 {
 		return nil, fmt.Errorf("%w: from_seq", ErrInvalid)
+	}
+	if s, err = s.home(id); err != nil {
+		return nil, err
 	}
 	src, err := s.GetRun(ctx, id)
 	if err != nil {

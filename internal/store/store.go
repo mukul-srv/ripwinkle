@@ -14,8 +14,9 @@
 // before the run (lockParent). A cascade then goes down, oldest child first. The
 // successor of ContinueAsNew shares the parent of the run it replaces. A
 // transaction never holds two unrelated run trees that it had to wait for (the
-// reapers and Heartbeat use one transaction per run). The reaper row is locked
-// alone.
+// reapers and Heartbeat use one transaction per run); writeBatch holds many and
+// waits for none. The reaper row is locked alone. Deliver holds outbox rows of
+// one shard while it writes to another; nothing else locks those.
 package store
 
 import (
@@ -25,6 +26,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -80,15 +82,19 @@ const (
 
 // Store is safe for concurrent use.
 type Store struct {
-	pool *pgxpool.Pool
+	*shard           // the one that this value works on
+	shards []*shard  // all, by number
+	placed *sync.Map // queue name to shard number; a queue never moves
 	// Lease is how long a claim or heartbeat holds a run.
 	Lease time.Duration
 	// Retention is how long Prune keeps a finished run.
 	Retention time.Duration
 }
 
+// New returns a store on one database. See Open for several.
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, Lease: 30 * time.Second, Retention: 30 * 24 * time.Hour}
+	only := &shard{pool: pool, writes: &batcher{pool: pool}}
+	return &Store{shard: only, shards: []*shard{only}, placed: &sync.Map{}, Lease: 30 * time.Second, Retention: 30 * 24 * time.Hour}
 }
 
 type querier interface {
@@ -187,6 +193,10 @@ func (r *Run) chainID() string {
 // onHead runs fn on the locked, newest run of the chain that id belongs to.
 // withParent is for calls that may end the run.
 func (s *Store) onHead(ctx context.Context, id string, withParent bool, fn func(pgx.Tx, *Run) error) error {
+	s, err := s.home(id)
+	if err != nil {
+		return err
+	}
 	moved := errors.New("continued")
 	for {
 		chain := id // the first ID finds its chain even after that run was pruned
@@ -226,10 +236,15 @@ func (s *Store) onHead(ctx context.Context, id string, withParent bool, fn func(
 	}
 }
 
-// leased is the only door for worker writes: it locks the run row and requires
+// leased is the only door for worker writes, apart from writeBatch, which makes
+// the same check: it locks the run row and requires
 // status = running and the caller's epoch. withParent is for calls that may end
 // the run.
 func (s *Store) leased(ctx context.Context, id string, epoch int64, withParent bool, fn func(pgx.Tx, *Run) error) error {
+	s, err := s.home(id)
+	if err != nil {
+		return err
+	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		if withParent {
 			if err := lockParent(ctx, tx, id); err != nil {
