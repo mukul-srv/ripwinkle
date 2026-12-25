@@ -633,3 +633,43 @@ func TestUndoKeyIsNeverAStepKey(t *testing.T) {
 		}
 	}
 }
+
+// An outage between the reaper's tick and a run's transaction.
+func TestOutageDuringSweep(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	parent := running(t, s)
+	kid := startChild(t, s, parent, 0, NewRun{})
+	claim(t, s, "kid", 1)
+	for _, stall := range []string{
+		`UPDATE reaper SET last_reap_at = clock_timestamp() - interval '11 seconds'`,
+		`UPDATE reaper SET quiet_until = clock_timestamp() + interval '1 minute'`, // seen first by another server
+	} {
+		sql(t, s, `UPDATE reaper SET last_reap_at = NULL, quiet_until = NULL`)
+		expire(t, s, kid.ID)
+		tx, err := s.pool.Begin(ctx)
+		must(t, err)
+		_, err = tx.Exec(ctx, `SELECT 1 FROM runs WHERE id = $1 FOR UPDATE`, parent.Run.ID)
+		must(t, err)
+		reaped := make(chan int)
+		go func() {
+			n, err := s.ReapExpired(ctx) // ticks, then waits for the parent's lock
+			if err != nil {
+				t.Error(err)
+			}
+			reaped <- n
+		}()
+		for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+			must(t, s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+				WHERE $1::int = ANY(pg_blocking_pids(pid)))`, tx.Conn().PgConn().PID()).Scan(&waiting))
+		}
+		sql(t, s, stall)
+		must(t, tx.Commit(ctx))
+		equal(t, <-reaped, 0)
+		equal(t, status(t, s, kid.ID, StatusRunning).Crashes, 0)
+	}
+	sql(t, s, `UPDATE reaper SET last_reap_at = NULL, quiet_until = NULL`)
+	n, err := s.ReapExpired(ctx)
+	must(t, err)
+	equal(t, n, 1)
+}

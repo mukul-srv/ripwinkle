@@ -60,7 +60,11 @@ func (s *Store) ReapExpired(ctx context.Context) (int, error) {
 	if quiet, err := s.tick(ctx); err != nil || quiet {
 		return 0, err
 	}
-	return s.sweep(ctx, `status = 'running' AND lease_until < clock_timestamp()`, func(tx pgx.Tx, r *Run) error {
+	// The reaper row is read again in each run's transaction: an outage can fall
+	// between the tick and there.
+	return s.sweep(ctx, `status = 'running' AND lease_until < clock_timestamp() AND EXISTS (SELECT 1 FROM reaper
+		WHERE last_reap_at >= clock_timestamp() - $1::bigint * interval '1 millisecond'
+		AND coalesce(quiet_until <= clock_timestamp(), true))`, func(tx pgx.Tx, r *Run) error {
 		if _, err := tx.Exec(ctx, `UPDATE runs SET crashes = crashes + 1 WHERE id = $1`, r.ID); err != nil {
 			return err
 		}
@@ -71,7 +75,7 @@ func (s *Store) ReapExpired(ctx context.Context) (int, error) {
 			return end(ctx, tx, r, StatusDead, nil, json.RawMessage(`{"code":"max_crashes"}`))
 		}
 		return requeue(ctx, tx, r)
-	})
+	}, outageGap.Milliseconds())
 }
 
 // ReapDeadlines starts the deadline of queued, waiting and running runs that
