@@ -51,6 +51,7 @@ test('a crash is a break between two claims', () => {
   assert.ok(t.claims[0].to < t.claims[1].from);
   assert.deepEqual(kinds(t.rows.find((r) => r.name === 'run crashed')), ['queue']);
   // as in the trace: one span from the intent to the result, across the crash
+  assert.deepEqual(kinds(row(t, 'charge')), ['attempt']);
   const [charge] = row(t, 'charge').segments;
   assert.equal(charge.from, Date.parse(row(t, 'charge').events[0].created_at));
   assert.equal(charge.same, false);

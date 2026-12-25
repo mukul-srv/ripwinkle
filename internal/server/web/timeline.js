@@ -124,7 +124,8 @@ function segments(row, byEpoch) {
   // the time between a retry or a wake and the claim that took the run again
   const queued = (e) => {
     const next = byEpoch.get(e.epoch);
-    if (cursor != null && next && next !== claim && next.from > cursor && next.from <= ms(e.created_at)) {
+    // after a crash there is no retry: the one bar goes across, as in the trace
+    if (out[out.length - 1]?.kind === 'retry' && next && next !== claim && next.from > cursor && next.from <= ms(e.created_at)) {
       bar('queue', next.from, e);
     }
   };
