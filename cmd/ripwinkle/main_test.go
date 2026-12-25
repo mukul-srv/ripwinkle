@@ -21,7 +21,7 @@ func TestServeWithoutTokensRefusesPublicAddress(t *testing.T) {
 
 func TestOldSettingNamesAreRefused(t *testing.T) {
 	t.Setenv("STEPWELL_ADMIN_TOKEN", "secret")
-	err := run(context.Background(), []string{"serve"})
+	err := run(context.Background(), []string{"bench"})
 	if err == nil || !strings.Contains(err.Error(), "RIPWINKLE_ADMIN_TOKEN") || strings.Contains(err.Error(), "secret") {
 		t.Error(err)
 	}

@@ -67,6 +67,12 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	// an old setting that is silently ignored could be a token or an allow list
+	for _, setting := range os.Environ() {
+		if name, _, _ := strings.Cut(setting, "="); strings.HasPrefix(name, "STEPWELL_") {
+			return fmt.Errorf("%s is an old name: rename it to RIPWINKLE_%s", name, strings.TrimPrefix(name, "STEPWELL_"))
+		}
+	}
 	if len(args) > 0 {
 		switch args[0] {
 		case "vet":
@@ -81,12 +87,6 @@ func run(ctx context.Context, args []string) error {
 	}
 	if len(args) == 0 || args[0] != "serve" && args[0] != "gateway" && args[0] != "migrate" {
 		return errors.New("usage: ripwinkle serve|gateway|migrate|bench|chaos [flags], or ripwinkle vet [packages]")
-	}
-	// an old setting that is silently ignored could be a token or an allow list
-	for _, setting := range os.Environ() {
-		if name, _, _ := strings.Cut(setting, "="); strings.HasPrefix(name, "STEPWELL_") {
-			return fmt.Errorf("%s is an old name: rename it to RIPWINKLE_%s", name, strings.TrimPrefix(name, "STEPWELL_"))
-		}
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	dsn := flags.String("dsn", "", "Postgres URL, or the URLs of all shards in a fixed order, "+
