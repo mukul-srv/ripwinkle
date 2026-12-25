@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -309,4 +310,17 @@ func TestScheduleMovesWithItsQueue(t *testing.T) {
 	}
 	must(t, s.DeleteSchedule(ctx, "n"))
 	wantErr(t, s.DeleteSchedule(ctx, "n"), ErrNotFound)
+}
+
+// A server that does not know a shard yet must not tell workers "not found".
+func TestUnknownShard(t *testing.T) {
+	s := newShards(t)
+	old := *s
+	old.shards, old.placed = s.shards[:1], &sync.Map{}
+	_, err := old.Claim(ctx, ClaimParams{WorkerID: "w", Queue: "far", Workflows: []string{"wf"}, Max: 1})
+	if err == nil || errors.Is(err, ErrNotFound) {
+		t.Fatalf("claim: %v, want an error that is not ErrNotFound", err)
+	}
+	_, err = old.GetRun(ctx, "s1-00000000-0000-0000-0000-000000000000")
+	wantErr(t, err, ErrNotFound)
 }

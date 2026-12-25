@@ -88,7 +88,7 @@ func (s *Store) on(n int) (*Store, error) {
 		return s, nil
 	}
 	if n >= len(s.shards) {
-		return nil, fmt.Errorf("shard %d is not in the list of databases: %w", n, ErrNotFound)
+		return nil, fmt.Errorf("shard %d is not in the list of databases", n)
 	}
 	other := *s
 	other.shard = s.shards[n]
@@ -130,7 +130,14 @@ func (s *Store) newID(ctx context.Context, q querier) (id string, err error) {
 }
 
 // home returns the store of the shard that holds a run.
-func (s *Store) home(runID string) (*Store, error) { return s.on(shardOf(runID)) }
+func (s *Store) home(runID string) (*Store, error) {
+	to, err := s.on(shardOf(runID))
+	if err != nil {
+		// only here: a queue on an unknown shard is a server to retry, not a 404
+		err = fmt.Errorf("%w: %w", err, ErrNotFound)
+	}
+	return to, err
+}
 
 // place returns the store of the shard that holds a queue. A new queue goes to
 // the shard with the fewest, for good. It runs outside any transaction, so that
