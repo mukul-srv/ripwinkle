@@ -25,7 +25,9 @@
 // RIPWINKLE_SPOOL. Tokens come
 // from the environment only: RIPWINKLE_ADMIN_TOKEN, RIPWINKLE_WORKER_TOKEN and
 // RIPWINKLE_READ_TOKEN. RIPWINKLE_HOSTS, if set, lists the only Host headers
-// that serve accepts. So do the secrets of HTTP calls: {{secret:NAME}} is the
+// that serve accepts. RIPWINKLE_RETENTION is how long serve keeps a finished or
+// dismissed run: a duration of at least 1h, 720h if not set. The secrets of HTTP
+// calls come from the environment too: {{secret:NAME}} is the
 // value of RIPWINKLE_SECRET_NAME, sent only over https and to the hosts that
 // -http-secrets binds NAME to.
 package main
@@ -196,6 +198,18 @@ func runGateway(ctx context.Context, st *store.Store, redisURL string, calls gat
 	return nil
 }
 
+// retention reads RIPWINKLE_RETENTION. Zero means that it is not set.
+func retention(v string) (time.Duration, error) {
+	if v == "" {
+		return 0, nil
+	}
+	keep, err := time.ParseDuration(v)
+	if err != nil || keep < time.Hour {
+		return 0, fmt.Errorf("RIPWINKLE_RETENTION is %q: want a duration of at least 1h, such as 720h", v)
+	}
+	return keep, nil
+}
+
 func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls gateway.Config) error {
 	log := slog.Default()
 	tokens := server.Tokens{Admin: os.Getenv("RIPWINKLE_ADMIN_TOKEN"), Worker: os.Getenv("RIPWINKLE_WORKER_TOKEN"),
@@ -206,6 +220,13 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls ga
 	}
 	if tokens == (server.Tokens{}) && !server.Loopback(host) {
 		return errors.New("without tokens the server listens on loopback only: set RIPWINKLE_ADMIN_TOKEN")
+	}
+	keep, err := retention(os.Getenv("RIPWINKLE_RETENTION"))
+	if err != nil {
+		return err
+	}
+	if keep != 0 {
+		st.Retention = keep // before Shards, which copies it
 	}
 	for _, one := range st.Shards() {
 		setting, err := one.SynchronousCommit(ctx)

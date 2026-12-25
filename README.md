@@ -200,6 +200,8 @@ testdata/         histories that both SDKs must replay the same way
 
 `ripwinkle serve -help` lists the flags. Each has an environment variable (`RIPWINKLE_DSN`, `RIPWINKLE_ADDR`, `RIPWINKLE_REDIS`, `RIPWINKLE_HTTP_ALLOW` and so on). Tokens come from the environment only: `RIPWINKLE_ADMIN_TOKEN`, `RIPWINKLE_WORKER_TOKEN`, `RIPWINKLE_READ_TOKEN`. `OTEL_EXPORTER_OTLP_ENDPOINT` turns on traces; metrics are at `/metrics`.
 
+`RIPWINKLE_RETENTION` is how long `serve` keeps a run that succeeded, was cancelled or continued, and a dead run after you dismiss it (`POST /v1/runs/{id}/dismiss`): a duration of at least `1h`, `720h` (30 days) by default. Other `dead` runs and `blocked` runs stay until you act. An idempotency key lasts only as long as its run, so a shorter time also shortens the time in which a repeated start is recognised.
+
 ## Development
 
 ```sh
