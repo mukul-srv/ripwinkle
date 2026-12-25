@@ -116,6 +116,8 @@ type Run struct {
 	ParentID     string          `json:"parent_id"`
 	CreatedAt    time.Time       `json:"created_at"`
 	FinishedAt   *time.Time      `json:"finished_at"`
+	DismissedAt  *time.Time      `json:"dismissed_at"`
+	ErrorPreview string          `json:"error_preview"` // in a summary, in place of Input, Output and Error
 }
 
 // StartOptions of a run. The zero value is fine.

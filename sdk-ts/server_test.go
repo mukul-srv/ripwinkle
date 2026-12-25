@@ -13,10 +13,27 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/mukul-srv/ripwinkle/internal/enginetest"
 	"github.com/mukul-srv/ripwinkle/internal/gateway"
 )
+
+func TestClient(t *testing.T) {
+	t.Parallel()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("needs node")
+	}
+	e := enginetest.New(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "test/client.ts")
+	cmd.Env = append(os.Environ(), "RIPWINKLE_URL="+e.URL)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
 
 // Whatever call the worker process dies at, a trip has all its effects or none.
 func TestKill(t *testing.T) {
