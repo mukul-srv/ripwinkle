@@ -187,6 +187,7 @@ type childData struct {
 	Status     string          `json:"status,omitempty"`
 	Result     json.RawMessage `json:"result,omitempty"`
 	Error      json.RawMessage `json:"error,omitempty"`
+	ByParent   bool            `json:"by_parent,omitempty"`
 }
 
 // childDone records the result on the parent and wakes it. It does nothing if
@@ -218,8 +219,14 @@ func childDone(ctx context.Context, tx pgx.Tx, child *Run) error {
 	if started == nil {
 		return nil
 	}
+	byParent := false
+	if child.CancelReason != nil {
+		if byParent, err = cancelledByParent(ctx, tx, child.chainID()); err != nil {
+			return err
+		}
+	}
 	if _, err := addEvent(ctx, tx, parent, child.ParentSeq, "child_done", started.Name, started.FP,
-		childData{child.ID, child.Status, child.Output, child.Error}); err != nil {
+		childData{child.ID, child.Status, child.Output, child.Error, byParent}); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE runs SET
@@ -252,14 +259,15 @@ func (s *Store) Cancel(ctx context.Context, id string, force bool) (forced bool,
 		case r.Status == StatusBlocked:
 			return fmt.Errorf("%w: a blocked run cannot unwind; use force or retry", ErrInvalidState)
 		}
-		return requestCancel(ctx, tx, r, reasonCancel)
+		return requestCancel(ctx, tx, r, reasonCancel, false)
 	})
 	return forced && err == nil, err
 }
 
 // Retry queues a dead or blocked run again. A dead run whose error came from
-// failed steps resets those positions and everything from next_seq on; nothing
-// else is reset. A positive deadline replaces the run's deadline.
+// failed steps resets those positions and everything from next_seq on. Children
+// that the run itself cancelled are reset as well; nothing else is. A positive
+// deadline replaces the run's deadline.
 func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) error {
 	if deadline < 0 {
 		return fmt.Errorf("%w: deadline", ErrInvalid)
@@ -292,9 +300,23 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 				return ErrDeadlinePassed
 			}
 		}
-		if r.Status == StatusDead && len(r.FailedSeqs) > 0 {
-			if err := reset(ctx, tx, r, r.FailedSeqs, *r.NextSeq); err != nil {
+		if !keep {
+			evs, err := liveEvents(ctx, tx, id, nil)
+			if err != nil {
 				return err
+			}
+			seqs, err := cascaded(ctx, tx, evs)
+			if err != nil {
+				return err
+			}
+			var from *int
+			if r.Status == StatusDead && len(r.FailedSeqs) > 0 {
+				seqs, from = append(seqs, r.FailedSeqs...), r.NextSeq
+			}
+			if len(seqs) > 0 {
+				if err := reset(ctx, tx, r, seqs, from); err != nil {
+					return err
+				}
 			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runs SET status = 'queued', run_at = clock_timestamp(), crashes = 0,
@@ -317,11 +339,15 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 	})
 }
 
-// reset covers the positions in seqs and those at or after from, and frees the
-// signals consumed there.
-func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from int) error {
-	if _, err := addEvent(ctx, tx, r, nil, "reset", "", "",
-		map[string]any{"seqs": seqs, "from_seq": from}); err != nil {
+// reset covers the positions in seqs and, unless from is nil, those at or after
+// it, and frees the signals consumed there. Without from no generation changes:
+// a step in flight that left no event must keep its key.
+func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from *int) error {
+	data := map[string]any{"seqs": seqs}
+	if from != nil {
+		data["from_seq"] = *from
+	}
+	if _, err := addEvent(ctx, tx, r, nil, "reset", "", "", data); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE signals SET consumed_at = NULL, consumed_seq = NULL

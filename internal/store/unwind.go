@@ -26,7 +26,8 @@ func endRequested(ctx context.Context, tx pgx.Tx, r *Run) error {
 // requestCancel marks an unfinished run for a cancel or deadline, and its
 // children with it. A queued or waiting run without history ends at once; with
 // history it is woken to unwind. A blocked run keeps the mark until a retry.
-func requestCancel(ctx context.Context, tx pgx.Tx, r *Run, reason string) error {
+// byParent says that the parent caused it; see cascaded.
+func requestCancel(ctx context.Context, tx pgx.Tx, r *Run, reason string, byParent bool) error {
 	if r.CancelReason != nil || r.UnwindAt != nil {
 		return nil // already on its way
 	}
@@ -36,7 +37,11 @@ func requestCancel(ctx context.Context, tx pgx.Tx, r *Run, reason string) error 
 		return err
 	}
 	r.CancelReason = &reason
-	if _, err := addEvent(ctx, tx, r, nil, "cancel_requested", "", "", map[string]string{"reason": reason}); err != nil {
+	data := map[string]any{"reason": reason}
+	if byParent {
+		data["by_parent"] = true
+	}
+	if _, err := addEvent(ctx, tx, r, nil, "cancel_requested", "", "", data); err != nil {
 		return err
 	}
 	if r.Status == StatusQueued || r.Status == StatusWaiting {
@@ -68,12 +73,54 @@ func cascade(ctx context.Context, tx pgx.Tx, parentID string) error {
 		}
 		switch child.Status {
 		case StatusQueued, StatusRunning, StatusWaiting, StatusBlocked:
-			if err := requestCancel(ctx, tx, child, reasonCancel); err != nil {
+			if err := requestCancel(ctx, tx, child, reasonCancel, true); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+// cancelledByParent reports whether the newest run of a chain was cancelled
+// because of its parent and not by a request of its own.
+func cancelledByParent(ctx context.Context, tx pgx.Tx, chainID string) (yes bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs r JOIN events e ON e.run_id = r.id
+		WHERE (r.id = $1 OR r.first_id = $1) AND r.status <> 'continued'
+		AND e.type = 'cancel_requested' AND e.data->>'by_parent' = 'true')`, chainID).Scan(&yes)
+	return yes, err
+}
+
+// cascaded returns the positions whose child the run itself cancelled, whether
+// it has ended yet or not. A child that succeeded all the same is left out.
+func cascaded(ctx context.Context, tx pgx.Tx, evs []*Event) (seqs []int, err error) {
+	open := map[int]string{}
+	for _, e := range evs { // by position, then in write order
+		var d childData
+		if kind(e.Type) != "child" {
+			continue
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return nil, err
+		}
+		if e.Type == "child_started" {
+			open[*e.Seq] = d.ChildRunID
+			continue
+		}
+		delete(open, *e.Seq)
+		if d.ByParent && d.Status != StatusSucceeded {
+			seqs = append(seqs, *e.Seq)
+		}
+	}
+	for seq, id := range open {
+		yes, err := cancelledByParent(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if yes {
+			seqs = append(seqs, seq)
+		}
+	}
+	return seqs, nil
 }
 
 // startUnwind writes unwind_started once and returns it. open lists the

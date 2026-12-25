@@ -463,7 +463,8 @@ func TestRandomOperations(t *testing.T) {
 		AND NOT EXISTS (SELECT 1 FROM events d WHERE d.run_id = s.run_id AND d.seq = s.seq
 			AND d.type = 'child_done' AND d.id > s.id)
 		AND NOT EXISTS (SELECT 1 FROM events r WHERE r.run_id = s.run_id AND r.type = 'reset' AND r.id > s.id
-			AND (r.data->>'from_seq')::int <= s.seq)`), 0)
+			AND ((r.data->>'from_seq')::int <= s.seq
+				OR s.seq IN (SELECT x::int FROM json_array_elements_text(r.data->'seqs') x)))`), 0)
 	// a chain has one newest run
 	equal(t, count(`SELECT count(*) FROM (SELECT coalesce(first_id, id) FROM runs WHERE status <> 'continued'
 		GROUP BY 1 HAVING count(*) > 1) x`), 0)

@@ -83,7 +83,7 @@ func (s *Store) ReapExpired(ctx context.Context) (int, error) {
 func (s *Store) ReapDeadlines(ctx context.Context) (int, error) {
 	return s.sweep(ctx, `status IN ('queued','waiting','running') AND deadline_at <= clock_timestamp()
 		AND cancel_reason IS NULL AND unwind_at IS NULL`,
-		func(tx pgx.Tx, r *Run) error { return requestCancel(ctx, tx, r, reasonDeadline) })
+		func(tx pgx.Tx, r *Run) error { return requestCancel(ctx, tx, r, reasonDeadline, false) })
 }
 
 // Prune deletes one small batch of succeeded, cancelled and continued runs

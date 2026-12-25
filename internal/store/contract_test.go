@@ -703,3 +703,63 @@ func TestPruneKeepsLiveChain(t *testing.T) {
 	must(t, finish(s, task.Run.ID, task.Epoch, StatusSucceeded, nil, nil))
 	prune(3)
 }
+
+// Children cancelled by the end of their parent run again when it is retried.
+func TestRetryResetsCascadedChildren(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ends := map[string]func(Task){
+		"crash": func(k Task) {
+			sql(t, s, `UPDATE runs SET max_crashes = 0 WHERE id = $1`, k.Run.ID)
+			expire(t, s, k.Run.ID)
+			_, err := s.ReapExpired(ctx)
+			must(t, err)
+		},
+		"error": func(k Task) { must(t, finish(s, k.Run.ID, k.Epoch, StatusDead, nil, nil)) },
+		"failed step": func(k Task) {
+			_, err := s.Finish(ctx, k.Run.ID, k.Epoch, Result{Status: StatusDead, FailedSeqs: []int{5}, NextSeq: 6})
+			must(t, err)
+		},
+		"deadline": func(k Task) {
+			overdue(t, s, k.Run.ID)
+			reapDeadlines(t, s)
+			must(t, finish(s, k.Run.ID, k.Epoch, StatusBlocked, nil, nil))
+		},
+	}
+	for name, endIt := range ends {
+		t.Log(name)
+		parent := running(t, s)
+		id := parent.Run.ID
+		kid := func(seq int) Task {
+			startChild(t, s, parent, seq, NewRun{})
+			return claim(t, s, "kid", 1)[0]
+		}
+		asked, slow, lucky := kid(0), kid(1), kid(2)
+		must(t, cancel(s, asked.Run.ID)) // by its own request, before the parent ends
+		startChild(t, s, parent, 3, NewRun{Workflow: "idle"})
+		detached := startChild(t, s, parent, 4, NewRun{Workflow: "later", Detached: true})
+		add(t, s, parent, 5, "step_failed", "a", `{}`)
+		inFlight := parent.StepKey(6)
+
+		endIt(parent)
+		must(t, finish(s, asked.Run.ID, asked.Epoch, StatusCancelled, nil, nil))
+		must(t, finish(s, lucky.Run.ID, lucky.Epoch, StatusSucceeded, nil, nil))
+		must(t, s.Retry(ctx, id, time.Hour))
+		must(t, finish(s, slow.Run.ID, slow.Epoch, StatusCancelled, nil, nil)) // ends after the retry
+		status(t, s, detached.ID, StatusQueued)
+
+		parent = claimOne(t, s)
+		want := "[0:child_started 0:child_done 2:child_started 2:child_done 4:child_started 5:step_failed]"
+		if name == "failed step" {
+			want = strings.Replace(want, " 5:step_failed", "", 1)
+		} else {
+			equal(t, parent.StepKey(6), inFlight)
+		}
+		equal(t, summary(parent.Events), want)
+		again := startChild(t, s, parent, 1, NewRun{})
+		k := claim(t, s, "kid", 1)[0]
+		equal(t, k.Run.ID, again.ID)
+		must(t, finish(s, k.Run.ID, k.Epoch, StatusSucceeded, js(`1`), nil))
+		must(t, finish(s, id, parent.Epoch, StatusSucceeded, nil, nil))
+	}
+}

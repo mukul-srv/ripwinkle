@@ -23,7 +23,7 @@ type Task struct {
 	Epoch  int64
 	Lease  time.Duration
 	Events []*Event // live history
-	Resets []int    // from_seq of every reset; see Generation
+	Resets []int    // from_seq of every reset that has one; see Generation
 }
 
 // Generation is the generation of a position, part of its idempotency key.
@@ -216,7 +216,7 @@ func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string) (
 		return Task{}, err
 	}
 	rows, err := tx.Query(ctx, `SELECT (data->>'from_seq')::int FROM events
-		WHERE run_id = $1 AND type = 'reset' ORDER BY id`, r.ID)
+		WHERE run_id = $1 AND type = 'reset' AND data->>'from_seq' IS NOT NULL ORDER BY id`, r.ID)
 	if err != nil {
 		return Task{}, err
 	}
@@ -551,7 +551,7 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 		if r.CancelReason == nil || n.Detached {
 			return nil
 		}
-		if err := requestCancel(ctx, tx, child, reasonCancel); err != nil {
+		if err := requestCancel(ctx, tx, child, reasonCancel, true); err != nil {
 			return err
 		}
 		child, err = getRun(ctx, tx, child.ID, "")
