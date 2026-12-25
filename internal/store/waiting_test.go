@@ -78,6 +78,10 @@ func TestMigrateWaitingFor(t *testing.T) {
 	sql(t, s, `DROP FUNCTION runs_waiting_for CASCADE`)
 	sql(t, s, `ALTER TABLE runs DROP COLUMN waiting_for, DROP COLUMN dismissed_at`)
 	sql(t, s, `ALTER TABLE schedules DROP COLUMN paused`)
+	sql(t, s, `DROP INDEX runs_finished, runs_created, runs_by_worker, signals_run`)
+	// as 003 made it; dropping dismissed_at dropped it
+	sql(t, s, `CREATE INDEX runs_counted ON runs (queue, status)
+		WHERE status IN ('queued','running','waiting','blocked','dead')`)
 	sql(t, s, `DELETE FROM schema_version WHERE version = 4`)
 	must(t, Migrate(ctx, s.pool))
 

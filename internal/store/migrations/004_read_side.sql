@@ -34,3 +34,15 @@ WITH waits AS (
     GROUP BY w.run_id
 )
 UPDATE runs SET waiting_for = open.names FROM open WHERE runs.id = open.run_id;
+
+-- Indexes that the plan check on 1 million runs showed to be needed.
+-- dismissed runs are not counted
+DROP INDEX runs_counted;
+CREATE INDEX runs_counted ON runs (queue, status)
+    WHERE status IN ('queued','running','waiting','blocked','dead') AND dismissed_at IS NULL;
+CREATE INDEX runs_signal_waits ON runs (queue, num) WHERE waiting_for IS NOT NULL;
+CREATE INDEX runs_finished ON runs (finished_at) WHERE finished_at IS NOT NULL;
+CREATE INDEX runs_created ON runs (created_at);
+CREATE INDEX runs_by_worker ON runs (worker_id, num) WHERE worker_id IS NOT NULL;
+-- the signal list, and deleting a run, which deletes its signals
+CREATE INDEX signals_run ON signals (run_id, id);
