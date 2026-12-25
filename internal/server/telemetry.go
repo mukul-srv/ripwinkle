@@ -1,0 +1,68 @@
+package server
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/stepwell/internal/telemetry"
+)
+
+// scrape serves /metrics. Prometheus sends no protocol header, so this only
+// checks the token.
+func (s *Server) scrape(w http.ResponseWriter, r *http.Request) {
+	if s.tokens != (Tokens{}) {
+		if got, ok := s.role(r); !ok || got&(read|admin) == 0 {
+			replyError(w, http.StatusUnauthorized, "unauthorized", "missing or unknown token")
+			return
+		}
+	}
+	gauges := map[string]float64{}
+	for _, st := range s.store.Shards() {
+		counts, err := st.Counts(r.Context())
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		for _, c := range counts {
+			gauges[telemetry.Series("stepwell_runs", "queue", c.Queue, "status", c.Status)] += float64(c.Runs)
+		}
+	}
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	s.metrics.Write(w, gauges)
+}
+
+// traces returns a loop body that exports the runs of a shard that have ended
+// since the server started. Tracing is best effort: runs that end while no
+// server runs have no trace, and with several servers each one exports the same
+// spans.
+func (s *Server) traces(st *store.Store) func(context.Context) error {
+	after := int64(-1)
+	return func(ctx context.Context) (err error) {
+		if after < 0 {
+			after, err = st.LastEvent(ctx)
+			return err
+		}
+		ids, next, err := st.Ended(ctx, after)
+		if err != nil || len(ids) == 0 {
+			return err
+		}
+		var spans []telemetry.Span
+		for _, id := range ids {
+			run, err := st.GetRun(ctx, id)
+			if err != nil {
+				continue // pruned
+			}
+			events, err := st.Events(ctx, id, 0)
+			if err != nil {
+				return err
+			}
+			spans = append(spans, telemetry.Spans(run, events)...)
+		}
+		if err := s.Traces.Export(ctx, spans); err != nil {
+			return err // the same runs again in the next pass
+		}
+		after = next
+		return nil
+	}
+}

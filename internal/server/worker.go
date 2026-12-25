@@ -71,6 +71,7 @@ func (s *Server) claim(r *http.Request) (int, any, error) {
 		tasks = append(tasks, task{t.Run, t.Epoch, t.Lease.Milliseconds(), t.Events, t.Resets, t.ResetPositions, t.Next})
 		s.bus.Publish(wake.Message{RunID: t.Run.ID, Status: t.Run.Status})
 	}
+	s.metrics.Add("stepwell_claimed_runs_total", float64(len(tasks)))
 	return http.StatusOK, map[string]any{"tasks": tasks}, nil
 }
 
@@ -138,6 +139,7 @@ func (s *Server) appendEvents(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
+	s.metrics.Add("stepwell_appended_events_total", float64(len(stored)))
 	s.bus.Publish(wake.Message{RunID: id, Call: call}) // a cascade from unwind_started is found by the next poll
 	return http.StatusOK, map[string]any{"events": stored}, nil
 }

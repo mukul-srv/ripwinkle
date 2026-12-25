@@ -76,6 +76,9 @@ func (s *Server) Run(ctx context.Context) {
 			}
 			return nil
 		})
+		if s.Traces != nil {
+			every(time.Second, "traces", s.traces(st))
+		}
 		for _, to := range s.store.Shards() {
 			if to.Num() == st.Num() {
 				continue

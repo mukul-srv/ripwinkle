@@ -12,6 +12,9 @@
 // are allowed hosts, or alone. Its flags are -http-allow, -http-private,
 // -http-secrets and -spool.
 //
+// serve sends a trace of each run to OTEL_EXPORTER_OTLP_ENDPOINT if it is set,
+// and serves Prometheus metrics at /metrics.
+//
 // The flags default to STEPWELL_ADDR, STEPWELL_DSN, STEPWELL_REDIS,
 // STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE, STEPWELL_HTTP_SECRETS and
 // STEPWELL_SPOOL. Tokens come
@@ -42,6 +45,7 @@ import (
 	"github.com/mukul-srv/stepwell/internal/gateway"
 	"github.com/mukul-srv/stepwell/internal/server"
 	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/stepwell/internal/telemetry"
 	"github.com/mukul-srv/stepwell/internal/vet"
 	"github.com/mukul-srv/stepwell/internal/wake"
 )
@@ -208,6 +212,7 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls ga
 		return err
 	}
 	api := server.New(st, bus, tokens, log)
+	api.Traces = telemetry.NewExporter(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	web := &http.Server{Handler: api.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}
 	ctx, cancel := context.WithCancel(ctx)

@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/stepwell/internal/telemetry"
 	"github.com/mukul-srv/stepwell/internal/wake"
 )
 
@@ -43,6 +45,10 @@ const (
 
 // Server is one API server. Run must be running for long polls and timers.
 type Server struct {
+	// Traces gets the trace of each run that ends; nil: no tracing. Set it before Run.
+	Traces  *telemetry.Exporter
+	metrics telemetry.Metrics
+
 	store  *store.Store
 	bus    *wake.Bus
 	tokens Tokens
@@ -69,11 +75,14 @@ func (s *Server) Handler() http.Handler {
 	route := func(pattern string, allow role, h handler) {
 		mux.Handle(pattern, s.guard(allow, func(w http.ResponseWriter, r *http.Request) {
 			status, body, err := h(r)
+			code := ""
 			if err != nil {
-				s.fail(w, r, err)
-				return
+				status, code = s.fail(w, r, err)
+			} else {
+				reply(w, status, body)
 			}
-			reply(w, status, body)
+			s.metrics.Add(telemetry.Series("stepwell_requests_total", "route", pattern,
+				"status", strconv.Itoa(status), "code", code), 1)
 		}))
 	}
 	route("POST /v1/runs", worker, s.createRun)
@@ -101,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /v1/worker/runs/{id}/finish", worker, s.finish)
 	route("POST /v1/worker/runs/{id}/release", worker, s.release)
 
+	mux.HandleFunc("GET /metrics", s.scrape)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
 	})
@@ -218,29 +228,30 @@ var storeErrors = []struct {
 	{store.ErrDeadlinePassed, http.StatusConflict, "deadline_passed"},
 }
 
-func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) (status int, code string) {
+	answer := func(status int, code, message string) (int, string) {
+		replyError(w, status, code, message)
+		return status, code
+	}
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		replyError(w, http.StatusRequestEntityTooLarge, "too_large", "request body over 8 MiB")
-		return
+		return answer(http.StatusRequestEntityTooLarge, "too_large", "request body over 8 MiB")
 	}
 	for _, e := range storeErrors {
 		if errors.Is(err, e.err) {
 			if e.status == http.StatusTooManyRequests {
 				w.Header().Set("Retry-After", "1")
 			}
-			replyError(w, e.status, e.code, err.Error())
-			return
+			return answer(e.status, e.code, err.Error())
 		}
 	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && strings.HasPrefix(pg.Code, "22") { // data Postgres cannot hold, like NUL in a name
-		replyError(w, http.StatusBadRequest, "invalid", pg.Message)
-		return
+		return answer(http.StatusBadRequest, "invalid", pg.Message)
 	}
 	// Postgres is down or something is broken: the caller may try again.
 	s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
-	replyError(w, http.StatusServiceUnavailable, "unavailable", "try again")
+	return answer(http.StatusServiceUnavailable, "unavailable", "try again")
 }
 
 // decode reads a request body to its end; an empty one is an empty object. The
