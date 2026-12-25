@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/robfig/cron/v3"
@@ -217,6 +218,10 @@ func (s *Server) setQueue(r *http.Request) (int, any, error) {
 // nextTime reads cron expressions: five fields or a descriptor such as @daily
 // or @every 1h, in UTC unless the expression starts with TZ=.
 func nextTime(spec string, after time.Time) (time.Time, error) {
+	// robfig panics on a time zone with nothing after it
+	if (strings.HasPrefix(spec, "TZ=") || strings.HasPrefix(spec, "CRON_TZ=")) && !strings.Contains(spec, " ") {
+		return time.Time{}, fmt.Errorf("%q has a time zone and no time", spec)
+	}
 	sched, err := cron.ParseStandard(spec)
 	if err != nil {
 		return time.Time{}, err

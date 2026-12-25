@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"mime"
 	"net"
@@ -242,10 +243,17 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	replyError(w, http.StatusServiceUnavailable, "unavailable", "try again")
 }
 
-// decode reads a request body; an empty one is an empty object.
+// decode reads a request body to its end; an empty one is an empty object. The
+// server notices that a client has gone only after the end of the body.
 func decode[T any](r *http.Request) (v T, err error) {
 	d := json.NewDecoder(r.Body)
-	if err := d.Decode(&v); err != nil && err.Error() != "EOF" {
+	err = d.Decode(&v)
+	if err == nil {
+		if _, err = d.Token(); err == nil {
+			err = errors.New("data after the value")
+		}
+	}
+	if err != io.EOF {
 		var tooBig *http.MaxBytesError
 		if errors.As(err, &tooBig) {
 			return v, err
