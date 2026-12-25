@@ -1,0 +1,43 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Postgres and Redis
+        run: docker compose up -d --wait
+      - name: gofmt
+        run: |
+          files="$(gofmt -l .)"
+          echo "$files"
+          test -z "$files"
+      - run: go vet ./...
+      - name: stepwell vet
+        run: go run ./cmd/stepwell vet ./...
+      - name: TypeScript SDK
+        working-directory: sdk-ts
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build
+          npm test
+      - run: go test -race ./...
+      - name: chaos
+        run: go run ./cmd/stepwell chaos -runs 1000 -shards 2
+      - name: server image
+        run: docker compose --profile server up -d --build --wait
