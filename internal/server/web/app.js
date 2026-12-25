@@ -398,7 +398,7 @@ async function refresh() {
   const page = shown;
   try {
     await view?.refresh();
-    if (page === shown && pollFailed) say('');
+    if (view && page === shown && pollFailed) say('');
   } catch (err) {
     if (page !== shown) return; // a page already left
     failed(err);
