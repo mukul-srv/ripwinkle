@@ -3,8 +3,12 @@ import { permanent, RipwinkleError } from "./errors.ts";
 
 export const maxPayload = 1 << 20; // of the server
 
+/** For JSON.parse: a whole number that a number cannot hold stays as its raw JSON text. */
+export const exact = (_: string, v: unknown, context?: { source: string }): unknown =>
+  typeof v === "number" && !Number.isSafeInteger(v) && /^-?\d+$/.test(context?.source ?? "") ? JSON.rawJSON(context!.source) : v;
+
 /** The value as it comes back from the server. Throws if one payload cannot hold it. */
-export function plain(value: unknown): any {
+export function plain(value: unknown, reviver?: typeof exact): any {
   let text: string;
   try {
     text = JSON.stringify(value) ?? "null";
@@ -16,7 +20,7 @@ export function plain(value: unknown): any {
     throw permanent(new RipwinkleError("invalid_json", (e as Error).message));
   }
   if (Buffer.byteLength(text) > maxPayload) throw permanent(new RipwinkleError("too_large", "the value is over 1 MiB"));
-  return JSON.parse(text);
+  return JSON.parse(text, reviver);
 }
 
 /** RFC 8785, for a value that JSON.parse returned. */

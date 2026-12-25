@@ -24,8 +24,8 @@ services:
       RIPWINKLE_ADMIN_TOKEN: ${RIPWINKLE_ADMIN_TOKEN:-ripwinkle-dev}
       RIPWINKLE_HTTP_ALLOW: ${RIPWINKLE_HTTP_ALLOW:-}
       # other Host headers are refused, so that a web page cannot reach this port by DNS rebinding
-      RIPWINKLE_RETENTION: ${RIPWINKLE_RETENTION:-}
       RIPWINKLE_HOSTS: ${RIPWINKLE_HOSTS:-localhost,127.0.0.1,::1,server}
+      RIPWINKLE_RETENTION: ${RIPWINKLE_RETENTION:-}
     ports: ["127.0.0.1:7233:7233"]
     volumes: ["spool:/var/lib/ripwinkle"]
     depends_on:
