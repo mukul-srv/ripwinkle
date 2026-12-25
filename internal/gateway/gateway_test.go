@@ -449,3 +449,25 @@ func TestSecretWithControlCharacterIsFinal(t *testing.T) {
 		t.Errorf("got %+v", o.Error)
 	}
 }
+
+func TestEscapedSecretIsRedacted(t *testing.T) {
+	t.Setenv("STEPWELL_SECRET_TOKEN", `s3/&+ "v`)
+	c, err := ParseConfig("a.test", "", "TOKEN=a.test", "")
+	must(t, err)
+	for _, request := range []string{
+		`{"method":"GET","url":"https://a.test/?q={{secret:TOKEN}}"}`,
+		`{"method":"GET","url":"https://a.test","headers":{"X":"{{secret:TOKEN}}"}}`,
+		`{"method":"POST","url":"https://a.test","body":"{{secret:TOKEN}}"}`,
+	} {
+		r, o := c.prepare(&store.Call{Request: []byte(request)})
+		if o != nil {
+			t.Fatalf("%s: %+v", request, o.Error)
+		}
+		for _, form := range []string{`s3/&+ "v`, `s3%2F%26%2B+%22v`, `s3%2f%26%2b+%22v`, `s3%2F%26%2B%20%22v`,
+			`s3%2F&+%20%22v`, `s3/&+ \"v`, `s3/\u0026+ \"v`} {
+			if got := r.secrets.redact("<" + form + ">"); got != "<[secret]>" {
+				t.Errorf("%s: %s became %s", request, form, got)
+			}
+		}
+	}
+}

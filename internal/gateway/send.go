@@ -70,9 +70,7 @@ func (c Config) prepare(call *store.Call) (*request, *store.Outcome) {
 		}
 		return fail(codeSecret, err.Error())
 	}
-	address, err := r.secrets.expand(q.URL, func(v string) string {
-		return strings.ReplaceAll(url.QueryEscape(v), "+", "%20") // right in a path and in a query
-	})
+	address, err := r.secrets.expand(q.URL, urlEscape)
 	if err != nil {
 		return refuse(err)
 	}

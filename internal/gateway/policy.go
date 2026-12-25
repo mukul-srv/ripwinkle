@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -143,14 +144,36 @@ func (s *secrets) expand(text string, escape func(string) string) (string, error
 			err = fmt.Errorf("%w: %s%s", errSecret, secretPrefix, name)
 			return ""
 		}
-		s.used = append(s.used, v)
+		s.used = append(s.used, forms(v)...)
 		if escape != nil {
 			v = escape(v)
-			s.used = append(s.used, v)
 		}
 		return v
 	})
 	return out, err
+}
+
+var hexRE = regexp.MustCompile(`%[0-9A-F]{2}`)
+
+// urlEscape is right in a path and in a query.
+func urlEscape(v string) string { return strings.ReplaceAll(url.QueryEscape(v), "+", "%20") }
+
+// forms returns a secret as an answer may repeat it: as it is, or escaped for a
+// URL, a form or a JSON string.
+func forms(v string) []string {
+	out := []string{v}
+	for _, e := range []string{url.QueryEscape(v), urlEscape(v), url.PathEscape(v)} {
+		out = append(out, e, hexRE.ReplaceAllStringFunc(e, strings.ToLower))
+	}
+	for _, html := range []bool{true, false} {
+		var b strings.Builder
+		j := json.NewEncoder(&b)
+		j.SetEscapeHTML(html)
+		if j.Encode(v) == nil {
+			out = append(out, strings.Trim(b.String(), "\n")[1:b.Len()-2])
+		}
+	}
+	return out
 }
 
 func (s *secrets) longest() (n int) {
