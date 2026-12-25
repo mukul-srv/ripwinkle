@@ -62,6 +62,8 @@ type Server struct {
 
 	mu      sync.Mutex
 	pollers map[string]*poller // by queue
+
+	overviews overviewCache
 }
 
 func New(st *store.Store, bus *wake.Bus, tokens Tokens, log *slog.Logger) *Server {
@@ -103,6 +105,8 @@ func (s *Server) Handler() http.Handler {
 	route("PUT /v1/schedules/{name}", admin, s.setSchedule)
 	route("DELETE /v1/schedules/{name}", admin, s.deleteSchedule)
 	route("GET /v1/workers", read, s.listWorkers)
+	route("GET /v1/overview", read, s.overview)
+	route("GET /v1/info", read|worker, s.info)
 	mux.Handle("GET /v1/stream", s.guard(read, func(w http.ResponseWriter, r *http.Request) {
 		// counted as it starts: it stays open for long
 		s.metrics.Add(telemetry.Series("ripwinkle_requests_total", "route", "GET /v1/stream", "status", "200", "code", ""), 1)

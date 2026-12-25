@@ -11,7 +11,7 @@ type Count struct {
 
 // the statuses are those of the index runs_counted
 const countsQuery = `SELECT queue, status, count(*) AS runs FROM runs
-	WHERE status IN ('queued','running','waiting','blocked','dead') GROUP BY 1, 2`
+	WHERE status IN ('queued','running','waiting','blocked','dead') AND dismissed_at IS NULL GROUP BY 1, 2`
 
 // Counts counts the runs of one shard that someone may still have to act on.
 func (s *Store) Counts(ctx context.Context) ([]*Count, error) {

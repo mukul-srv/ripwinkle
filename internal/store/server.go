@@ -170,11 +170,18 @@ type Worker struct {
 	Queue      string    `db:"queue" json:"queue"`
 	Workflows  []string  `db:"workflows" json:"workflows"`
 	LastSeenAt time.Time `db:"last_seen_at" json:"last_seen_at"`
+	SeenMSAgo  int64     `db:"seen_ms_ago" json:"seen_ms_ago"` // by the Postgres clock
+	Running    int       `db:"running" json:"running"`         // leases it holds
 }
+
+const workersQuery = `SELECT id, queue, workflows, last_seen_at,
+	greatest(0, extract(epoch FROM now() - last_seen_at) * 1000)::bigint AS seen_ms_ago,
+	(SELECT count(*) FROM runs r WHERE r.worker_id = w.id AND r.status = 'running') AS running
+	FROM workers w`
 
 func (s *Store) ListWorkers(ctx context.Context) ([]*Worker, error) {
 	workers, err := each(s, func(s *Store) ([]*Worker, error) {
-		return collect[Worker](ctx, s.pool, `SELECT id, queue, workflows, last_seen_at FROM workers`)
+		return collect[Worker](ctx, s.pool, workersQuery)
 	})
 	slices.SortFunc(workers, func(a, b *Worker) int { return cmp.Compare(a.ID, b.ID) })
 	return workers, err

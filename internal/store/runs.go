@@ -194,6 +194,18 @@ func (f RunFilter) where() (string, []any) {
 	return cond, args
 }
 
+// query takes two more arguments than it returns: the num to list below, 0 for
+// none, and the limit.
+func (f RunFilter) query() (string, []any) {
+	cols := runCols
+	if f.Summary {
+		cols = summaryCols
+	}
+	cond, args := f.where()
+	return fmt.Sprintf(`SELECT %s FROM runs WHERE %s AND ($%d::bigint = 0 OR num < $%[3]d) ORDER BY num DESC LIMIT $%d`,
+		cols, cond, len(args)+1, len(args)+2), args
+}
+
 // ListRuns returns runs newest first. next is empty on the last page. The cursor
 // has the lowest num seen so far on each shard, 0 for none.
 func (s *Store) ListRuns(ctx context.Context, f RunFilter) (runs []*Run, next string, err error) {
@@ -213,13 +225,7 @@ func (s *Store) ListRuns(ctx context.Context, f RunFilter) (runs []*Run, next st
 		f.Limit = 50
 	}
 	f.Limit = min(f.Limit, 500)
-	cols := runCols
-	if f.Summary {
-		cols = summaryCols
-	}
-	cond, args := f.where()
-	query := fmt.Sprintf(`SELECT %s FROM runs WHERE %s AND ($%d::bigint = 0 OR num < $%[3]d) ORDER BY num DESC LIMIT $%d`,
-		cols, cond, len(args)+1, len(args)+2)
+	query, args := f.query()
 	only, known := s.placed.Load(f.Queue) // the other shards have none, and may be down
 	pages, err := each(s, func(s *Store) ([][]*Run, error) {
 		if known && only != s.num {
@@ -610,6 +616,7 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 
 // SentSignal is a stored signal; ConsumedAt is nil while no run has read it.
 type SentSignal struct {
+	ID          int64           `db:"id" json:"id"` // the after of the next page
 	Name        string          `db:"name" json:"name"`
 	Payload     json.RawMessage `db:"payload" json:"payload"`
 	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
@@ -617,9 +624,19 @@ type SentSignal struct {
 	ConsumedSeq *int            `db:"consumed_seq" json:"consumed_seq,omitempty"`
 }
 
-// Signals returns the signals of one run, oldest first. Those not consumed when a
-// run continues as new move to its successor.
-func (s *Store) Signals(ctx context.Context, runID string) ([]*SentSignal, error) {
+const signalsQuery = `SELECT id, name, payload, created_at, consumed_at, consumed_seq
+	FROM signals WHERE run_id = $1 AND id > $2 ORDER BY id LIMIT $3`
+
+// Signals returns one page of the signals of one run, oldest first, after the one
+// with ID after; limit is 20 if 0 and at most 100, as a payload can be 1 MiB.
+// Those not consumed when a run continues as new move to its successor.
+func (s *Store) Signals(ctx context.Context, runID string, after int64, limit int) ([]*SentSignal, error) {
+	if limit < 0 {
+		return nil, fmt.Errorf("%w: limit", ErrInvalid)
+	}
+	if limit == 0 {
+		limit = 20
+	}
 	s, err := s.home(runID)
 	if err != nil {
 		return nil, err
@@ -627,9 +644,7 @@ func (s *Store) Signals(ctx context.Context, runID string) ([]*SentSignal, error
 	if _, err := s.GetRun(ctx, runID); err != nil {
 		return nil, err
 	}
-	// shortcut: unpaged, add a limit if a run collects more than a page can show
-	return collect[SentSignal](ctx, s.pool, `SELECT name, payload, created_at, consumed_at, consumed_seq
-		FROM signals WHERE run_id = $1 ORDER BY id`, runID)
+	return collect[SentSignal](ctx, s.pool, signalsQuery, runID, after, min(limit, 100))
 }
 
 // Signal stores a signal for the newest run of the chain and wakes it if it
