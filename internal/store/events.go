@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,12 +57,15 @@ func addEvent(ctx context.Context, tx pgx.Tx, r *Run, seq *int, typ, name, fp st
 		return nil, err
 	}
 	if seq != nil {
+		size := len(raw) + len(name) + len(fp)
 		r.HistoryLen++
+		r.HistoryBytes += size
 		if terminal(typ) {
 			r.Crashes = 0
 		}
 		if _, err := tx.Exec(ctx, `UPDATE runs SET history_len = history_len + 1,
-			crashes = CASE WHEN $2 THEN 0 ELSE crashes END WHERE id = $1`, r.ID, terminal(typ)); err != nil {
+			history_bytes = history_bytes + $3, crashes = CASE WHEN $2 THEN 0 ELSE crashes END WHERE id = $1`,
+			r.ID, terminal(typ), size); err != nil {
 			return nil, err
 		}
 	}
@@ -74,13 +79,77 @@ func addEvent(ctx context.Context, tx pgx.Tx, r *Run, seq *int, typ, name, fp st
 func liveEvents(ctx context.Context, q querier, runID string, seqs []int) ([]*Event, error) {
 	return collect[Event](ctx, q, `SELECT `+eventCols+` FROM events e
 		WHERE run_id = $1 AND seq IS NOT NULL AND ($2::int[] IS NULL OR seq = ANY($2))
-		AND NOT EXISTS (SELECT 1 FROM events r WHERE r.run_id = e.run_id AND r.type = 'reset' AND r.id > e.id
+		AND `+live+` ORDER BY seq, id`, runID, seqs)
+}
+
+// live is true for an event e with a position that is part of the live history.
+const live = `NOT EXISTS (SELECT 1 FROM events r WHERE r.run_id = e.run_id AND r.type = 'reset' AND r.id > e.id
 			AND ((r.data->>'from_seq')::int <= e.seq
 				OR e.seq IN (SELECT x::int FROM json_array_elements_text(r.data->'seqs') x)))
 		AND NOT (e.type = 'child_done' AND EXISTS (SELECT 1 FROM events u
 			WHERE u.run_id = e.run_id AND u.type = 'unwind_started'
-			AND e.seq IN (SELECT x::int FROM json_array_elements_text(u.data->'open') x)))
-		ORDER BY seq, id`, runID, seqs)
+			AND e.seq IN (SELECT x::int FROM json_array_elements_text(u.data->'open') x)))`
+
+// historyStart is the cursor of the first page.
+const historyStart = "-1.0"
+
+// historyPage returns live events after a cursor, by position, up to budget
+// bytes but at least one, and the cursor of the rest ("" if there is none).
+// unwind_started comes with the first page.
+func historyPage(ctx context.Context, q querier, runID, cursor string, budget int) ([]*Event, string, error) {
+	var seq int
+	var id int64
+	a, b, _ := strings.Cut(cursor, ".")
+	seq, err1 := strconv.Atoi(a)
+	id, err2 := strconv.ParseInt(b, 10, 64)
+	if err1 != nil || err2 != nil {
+		return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
+	}
+	type row struct {
+		Event
+		Remaining int `db:"remaining"`
+	}
+	rows, err := collect[row](ctx, q, `SELECT `+eventCols+`, remaining FROM (
+			SELECT e.*, count(*) OVER () AS remaining, row_number() OVER w AS n,
+				sum(octet_length(name) + coalesce(octet_length(fp), 0) + coalesce(octet_length(data::text), 0)) OVER w AS total
+			FROM events e WHERE run_id = $1 AND seq IS NOT NULL AND (seq, id) > ($2::int, $3::bigint) AND `+live+`
+			WINDOW w AS (ORDER BY seq, id)) page
+		WHERE n = 1 OR total <= $4 ORDER BY seq, id`, runID, seq, id, budget)
+	if err != nil {
+		return nil, "", err
+	}
+	evs, next := []*Event{}, ""
+	for _, r := range rows {
+		evs = append(evs, &r.Event)
+	}
+	if n := len(rows); n > 0 && n < rows[0].Remaining {
+		next = fmt.Sprintf("%d.%d", *rows[n-1].Seq, rows[n-1].ID)
+	}
+	if cursor == historyStart {
+		unwind, err := unwindEvents(ctx, q, runID)
+		if err != nil {
+			return nil, "", err
+		}
+		evs = append(evs, unwind...)
+	}
+	return evs, next, nil
+}
+
+func unwindEvents(ctx context.Context, q querier, runID string) ([]*Event, error) {
+	return collect[Event](ctx, q, `SELECT `+eventCols+` FROM events
+		WHERE run_id = $1 AND type = 'unwind_started'`, runID)
+}
+
+// History returns one more page of the live history of a claimed run.
+func (s *Store) History(ctx context.Context, runID string, epoch int64, cursor string) (evs []*Event, next string, err error) {
+	if cursor == "" {
+		cursor = historyStart
+	}
+	err = s.leased(ctx, runID, epoch, false, func(tx pgx.Tx, r *Run) error {
+		evs, next, err = historyPage(ctx, tx, runID, cursor, ClaimPage)
+		return err
+	})
+	return evs, next, err
 }
 
 // liveHistory is liveEvents plus unwind_started, last.
@@ -89,8 +158,7 @@ func liveHistory(ctx context.Context, q querier, runID string) ([]*Event, error)
 	if err != nil {
 		return nil, err
 	}
-	unwind, err := collect[Event](ctx, q, `SELECT `+eventCols+` FROM events
-		WHERE run_id = $1 AND type = 'unwind_started'`, runID)
+	unwind, err := unwindEvents(ctx, q, runID)
 	return append(evs, unwind...), err
 }
 

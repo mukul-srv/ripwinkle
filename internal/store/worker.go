@@ -22,7 +22,8 @@ type Task struct {
 	Run    *Run
 	Epoch  int64
 	Lease  time.Duration
-	Events []*Event // live history
+	Events []*Event // live history, or its first page
+	Next   string   // cursor for History if Events is not all of it
 	Resets []int    // from_seq of every reset that has one; see Generation
 }
 
@@ -129,9 +130,10 @@ func (s *Store) claim(ctx context.Context, tx pgx.Tx, p ClaimParams) (tasks []Ta
 	if n <= 0 {
 		return nil, nil
 	}
+	budget := ClaimPage
 	take := func(runs []*Run) error {
 		for _, r := range runs {
-			task, err := s.start(ctx, tx, r, p.WorkerID)
+			task, err := s.start(ctx, tx, r, p.WorkerID, &budget)
 			if err != nil {
 				return err
 			}
@@ -192,7 +194,7 @@ func (s *Store) claim(ctx context.Context, tx pgx.Tx, p ClaimParams) (tasks []Ta
 
 // start leases one locked run, begins a pending unwind and completes the waits
 // that are over.
-func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string) (Task, error) {
+func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string, budget *int) (Task, error) {
 	runs, err := collect[Run](ctx, tx, `UPDATE runs SET status = 'running', epoch = epoch + 1, worker_id = $2,
 		lease_until = clock_timestamp() + $3::bigint * interval '1 millisecond', claimed_at = clock_timestamp(),
 		wake_pending = false WHERE id = $1 RETURNING `+runCols, r.ID, workerID, s.Lease.Milliseconds())
@@ -212,8 +214,13 @@ func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string) (
 		return Task{}, err
 	}
 	task := Task{Run: r, Epoch: r.Epoch, Lease: s.Lease}
-	if task.Events, err = liveHistory(ctx, tx, r.ID); err != nil {
+	if *budget <= 0 {
+		task.Events, task.Next = []*Event{}, historyStart
+	} else if task.Events, task.Next, err = historyPage(ctx, tx, r.ID, historyStart, *budget); err != nil {
 		return Task{}, err
+	}
+	for _, e := range task.Events {
+		*budget -= len(e.Name) + len(e.FP) + len(e.Data)
 	}
 	rows, err := tx.Query(ctx, `SELECT (data->>'from_seq')::int FROM events
 		WHERE run_id = $1 AND type = 'reset' AND data->>'from_seq' IS NOT NULL ORDER BY id`, r.ID)
@@ -268,8 +275,8 @@ func resolveWaits(ctx context.Context, tx pgx.Tx, r *Run) error {
 }
 
 type Lease struct {
-	RunID string
-	Epoch int64
+	RunID string `json:"run_id"`
+	Epoch int64  `json:"epoch"`
 }
 
 type Unwind struct {
@@ -482,7 +489,8 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 				}
 				// results of open positions and compensations always fit, or
 				// an effect could be neither recorded nor undone
-				if r.HistoryLen >= MaxHistory && len(old) == 0 && r.UnwindAt == nil {
+				full := r.HistoryLen >= MaxHistory || r.HistoryBytes+len(raw)+len(e.Name)+len(e.FP) > MaxHistoryBytes
+				if full && len(old) == 0 && r.UnwindAt == nil {
 					return ErrHistoryFull
 				}
 				if ev, err = addEvent(ctx, tx, r, &e.Seq, e.Type, e.Name, e.FP, data); err != nil {
@@ -539,7 +547,7 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 		if r.UnwindAt != nil {
 			return fmt.Errorf("%w: the run is unwinding", ErrInvalidState)
 		}
-		if r.HistoryLen >= MaxHistory {
+		if r.HistoryLen >= MaxHistory || r.HistoryBytes >= MaxHistoryBytes {
 			return ErrHistoryFull
 		}
 		if child, _, err = insertRun(ctx, tx, n, &r.ID, &seq); err != nil {

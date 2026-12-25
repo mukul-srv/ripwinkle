@@ -26,6 +26,9 @@ CREATE TABLE runs (
     -- set when a child result arrives while running, so that suspend does not sleep on it
     wake_pending     boolean NOT NULL DEFAULT false,
     history_len      int NOT NULL DEFAULT 0,
+    history_bytes    bigint NOT NULL DEFAULT 0,
+    -- the events of an old continued run were removed to bound an endless chain
+    events_pruned    boolean NOT NULL DEFAULT false,
     idempotency_key  text,
     concurrency_key  text,
     parent_id        text,
@@ -49,6 +52,8 @@ CREATE TRIGGER runs_sort_at BEFORE INSERT OR UPDATE OF run_at, priority, sort_at
     FOR EACH ROW EXECUTE FUNCTION runs_sort_at();
 
 CREATE INDEX runs_claim ON runs (queue, sort_at, num) WHERE status IN ('queued','waiting');
+CREATE INDEX runs_wake ON runs (queue, run_at) WHERE status IN ('queued','waiting');
+CREATE INDEX runs_events_prune ON runs (finished_at) WHERE status = 'continued' AND NOT events_pruned;
 CREATE INDEX runs_running ON runs (queue, concurrency_key) WHERE status = 'running';
 CREATE INDEX runs_lease ON runs (lease_until) WHERE status = 'running';
 CREATE INDEX runs_deadline ON runs (deadline_at)

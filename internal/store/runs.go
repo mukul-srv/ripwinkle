@@ -364,8 +364,12 @@ func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from *int) error 
 	if err != nil {
 		return err
 	}
-	r.HistoryLen = len(evs)
-	_, err = tx.Exec(ctx, `UPDATE runs SET history_len = $2 WHERE id = $1`, r.ID, len(evs))
+	r.HistoryLen, r.HistoryBytes = len(evs), 0
+	for _, e := range evs {
+		r.HistoryBytes += len(e.Data) + len(e.Name) + len(e.FP)
+	}
+	_, err = tx.Exec(ctx, `UPDATE runs SET history_len = $2, history_bytes = $3 WHERE id = $1`,
+		r.ID, r.HistoryLen, r.HistoryBytes)
 	return err
 }
 
@@ -396,6 +400,9 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 		r, err := lockRun(ctx, tx, id) // a stable history
 		if err != nil {
 			return err
+		}
+		if r.EventsPruned && fromSeq > 0 { // it would repeat effects the caller means to keep
+			return fmt.Errorf("%w: the history of this run was pruned", ErrInvalidState)
 		}
 		evs, err := liveEvents(ctx, tx, id, nil)
 		if err != nil {

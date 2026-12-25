@@ -55,6 +55,11 @@ const (
 const (
 	MaxPayload = 1 << 20 // one input, result, output, error or signal payload
 	MaxHistory = 10000   // events with a position, per run
+	// MaxHistoryBytes is the size of the live history (names, fingerprints and
+	// data of events with a position), per run.
+	MaxHistoryBytes = 64 << 20
+	// ClaimPage is how much history one claim or history page returns.
+	ClaimPage = 4 << 20
 
 	defaultQueue      = "default"
 	defaultMaxCrashes = 5
@@ -122,7 +127,10 @@ type Run struct {
 	FailedSeqs     []int           `db:"failed_seqs" json:"-"`
 	NextSeq        *int            `db:"next_seq" json:"-"`
 	WakePending    bool            `db:"wake_pending" json:"-"`
-	HistoryLen     int             `db:"history_len" json:"-"`
+	HistoryLen     int             `db:"history_len" json:"history_len"`
+	HistoryBytes   int             `db:"history_bytes" json:"history_bytes"`
+	NearLimit      bool            `db:"near_limit" json:"near_history_limit,omitempty"`
+	EventsPruned   bool            `db:"events_pruned" json:"history_pruned,omitempty"`
 	IdempotencyKey *string         `db:"idempotency_key" json:"idempotency_key,omitempty"`
 	ConcurrencyKey *string         `db:"concurrency_key" json:"concurrency_key,omitempty"`
 	ParentID       *string         `db:"parent_id" json:"parent_id,omitempty"`
@@ -138,7 +146,9 @@ type Run struct {
 const runCols = `id, num, workflow, queue, status, input, output, error, priority,
 	CASE WHEN isfinite(run_at) THEN run_at END AS run_at,
 	epoch, lease_until, worker_id, crashes, max_crashes, deadline_at, cancel_reason, unwind_at, failed_seqs, next_seq,
-	wake_pending, history_len, idempotency_key, concurrency_key, parent_id, parent_seq,
+	wake_pending, history_len, history_bytes, events_pruned,
+	(history_len >= 8000 OR history_bytes >= 53687091) AS near_limit, -- 80% of the limits
+	idempotency_key, concurrency_key, parent_id, parent_seq,
 	detached, first_id, key_input, claimed_at, created_at, finished_at`
 
 func getRun(ctx context.Context, q querier, id, suffix string) (*Run, error) {

@@ -101,3 +101,23 @@ func (s *Store) Prune(ctx context.Context) (int, error) {
 			LIMIT $2 FOR UPDATE SKIP LOCKED)`, s.Retention.Milliseconds(), pruneBatch)
 	return int(tag.RowsAffected()), err
 }
+
+// PruneContinued removes the events of one small batch of continued runs older
+// than Retention and keeps their rows, so that a chain that never ends does not
+// grow without bound and its old IDs keep working. It also forgets workers not
+// seen for that long. Call it until it returns 0.
+func (s *Store) PruneContinued(ctx context.Context) (n int, err error) {
+	ms := s.Retention.Milliseconds()
+	if _, err := s.pool.Exec(ctx, `DELETE FROM workers
+		WHERE last_seen_at < clock_timestamp() - $1::bigint * interval '1 millisecond'`, ms); err != nil {
+		return 0, err
+	}
+	err = s.pool.QueryRow(ctx, `WITH old AS (
+			SELECT id FROM runs WHERE status = 'continued' AND NOT events_pruned
+			AND finished_at < clock_timestamp() - $1::bigint * interval '1 millisecond'
+			LIMIT $2 FOR UPDATE SKIP LOCKED),
+		gone AS (DELETE FROM events WHERE run_id IN (SELECT id FROM old)),
+		marked AS (UPDATE runs SET events_pruned = true WHERE id IN (SELECT id FROM old) RETURNING 1)
+		SELECT count(*) FROM marked`, ms, pruneBatch).Scan(&n)
+	return n, err
+}
