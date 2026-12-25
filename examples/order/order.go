@@ -104,13 +104,13 @@ func reserve(ctx context.Context, tx pgx.Tx, i items) (none, error) {
 	return none{}, err
 }
 
-// A compensation also runs when a crash hid whether the step had its effect. So
-// these ignore the result, which is nil then, and look the effect up by order.
+// A compensation also runs when a crash hid whether the step had its effect, and
+// the effect may even come later. So these ignore the result, which is nil then,
+// and leave something behind that keeps a late attempt out.
 
 func (s shop) restock(i items) func(context.Context, *none) error {
 	return func(ctx context.Context, _ *none) error {
 		_, err := stepwell.Tx(ctx, s.db, func(tx pgx.Tx) (none, error) {
-			// without a reservation, an empty one keeps a late attempt out
 			if _, err := tx.Exec(ctx, `INSERT INTO reservations VALUES ($1, $2, 0) ON CONFLICT DO NOTHING`, i.Order, i.Item); err != nil {
 				return none{}, err
 			}
@@ -122,9 +122,6 @@ func (s shop) restock(i items) func(context.Context, *none) error {
 	}
 }
 
-// shortcut: a charge or parcel that is still on its way when the worker dies can
-// arrive after its undo; a real provider must refuse it for a cancelled order
-
 func (s shop) charge(ctx context.Context, p payment) (none, error) {
 	_, err := s.db.Exec(ctx, `INSERT INTO charges VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, stepwell.Key(ctx), p.Order, p.Cents)
 	return none{}, err
@@ -132,7 +129,8 @@ func (s shop) charge(ctx context.Context, p payment) (none, error) {
 
 func (s shop) refund(order string) func(context.Context, *none) error {
 	return func(ctx context.Context, _ *none) error {
-		_, err := s.db.Exec(ctx, `UPDATE charges SET refunded = true WHERE order_id = $1`, order)
+		_, err := s.db.Exec(ctx, `INSERT INTO charges VALUES ($1, $2, 0, true)
+			ON CONFLICT (key) DO UPDATE SET refunded = true`, stepwell.StepKey(ctx), order)
 		return err
 	}
 }
@@ -147,7 +145,8 @@ func (s shop) ship(ctx context.Context, p parcel) (none, error) {
 
 func (s shop) recall(order string) func(context.Context, *none) error {
 	return func(ctx context.Context, _ *none) error {
-		_, err := s.db.Exec(ctx, `UPDATE shipments SET recalled = true WHERE order_id = $1`, order)
+		_, err := s.db.Exec(ctx, `INSERT INTO shipments VALUES ($1, $2, '', true)
+			ON CONFLICT (key) DO UPDATE SET recalled = true`, stepwell.StepKey(ctx), order)
 		return err
 	}
 }

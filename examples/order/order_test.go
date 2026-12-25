@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/mukul-srv/stepwell/internal/enginetest"
@@ -58,5 +60,53 @@ func TestOrder(t *testing.T) {
 			}
 			t.Log(ended)
 		})
+	}
+}
+
+// A charge or parcel that was on its way when the worker died can arrive after
+// the order was undone.
+func TestLateEffects(t *testing.T) {
+	e := enginetest.New(t)
+	if _, err := e.Pool.Exec(t.Context(), Schema); err != nil {
+		t.Fatal(err)
+	}
+	s := shop{e.Pool}
+	var charge, ship context.Context
+	client := stepwell.NewClient(e.URL, "")
+	w := stepwell.NewWorker(client, stepwell.WorkerOptions{})
+	stepwell.Register(w, "late", func(c *stepwell.Context, _ string) (none, error) {
+		lost := func(late *context.Context) func(context.Context, string) (none, error) {
+			return func(ctx context.Context, _ string) (none, error) {
+				*late = context.WithoutCancel(ctx)
+				return none{}, stepwell.Permanent(stepwell.ErrOutcomeUnknown)
+			}
+		}
+		_, _ = stepwell.Step(c, "charge", "", lost(&charge), stepwell.WithCompensation(s.refund(c.RunID())))
+		return stepwell.Step(c, "ship", "", lost(&ship), stepwell.WithCompensation(s.recall(c.RunID())))
+	})
+	running, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- w.Run(running) }()
+	run, err := client.Start(t.Context(), "late", "", stepwell.StartOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Result(t.Context(), run.ID, nil); !errors.Is(err, stepwell.ErrOutcomeUnknown) {
+		t.Errorf("error %v", err)
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Error(err)
+	}
+	if _, err := s.charge(charge, payment{run.ID, 100}); err != nil {
+		t.Error(err)
+	}
+	if _, err := s.ship(ship, parcel{run.ID, "1 Main St"}); err != nil {
+		t.Error(err)
+	}
+	var left int
+	if err := e.Pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM charges WHERE NOT refunded)
+		+ (SELECT count(*) FROM shipments WHERE NOT recalled)`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d late effects stay, %v", left, err)
 	}
 }
