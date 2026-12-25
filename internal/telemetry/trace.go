@@ -176,7 +176,7 @@ func (x *Exporter) Export(ctx context.Context, spans []Span) error {
 		return err
 	}
 	res.Body.Close()
-	if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
+	if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests && res.StatusCode != http.StatusRequestTimeout {
 		return fmt.Errorf("%w: %s", ErrRejected, res.Status)
 	}
 	if res.StatusCode >= 300 {
