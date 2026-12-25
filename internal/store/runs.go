@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -24,6 +26,14 @@ type NewRun struct {
 	Detached       bool          // a child that is not cancelled with its parent
 }
 
+// maxName bounds every string that is indexed: a btree entry holds about 2700
+// bytes, and the widest index has three of them.
+const maxName = 512
+
+func tooLong(names ...string) bool {
+	return slices.ContainsFunc(names, func(s string) bool { return len(s) > maxName })
+}
+
 func (n *NewRun) normalize() (err error) {
 	if n.Queue == "" {
 		n.Queue = defaultQueue
@@ -32,7 +42,8 @@ func (n *NewRun) normalize() (err error) {
 		d := defaultMaxCrashes
 		n.MaxCrashes = &d
 	}
-	if n.Workflow == "" || n.Priority < -1000 || n.Priority > 1000 || *n.MaxCrashes < 0 || n.Delay < 0 || n.Deadline < 0 {
+	if n.Workflow == "" || n.Priority < -1000 || n.Priority > 1000 || *n.MaxCrashes < 0 || *n.MaxCrashes > math.MaxInt32 ||
+		n.Delay < 0 || n.Deadline < 0 || tooLong(n.Workflow, n.Queue, n.IdempotencyKey, n.ConcurrencyKey) {
 		return fmt.Errorf("%w: run", ErrInvalid)
 	}
 	n.Input, err = payload(n.Input, "null")
@@ -484,8 +495,8 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 // Signal stores a signal for the newest run of the chain and wakes it if it
 // waits for that name. A repeat with the same idempotency key does nothing.
 func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessage, key string) error {
-	if name == "" {
-		return fmt.Errorf("%w: signal name", ErrInvalid)
+	if name == "" || tooLong(name, key) {
+		return fmt.Errorf("%w: signal name or key", ErrInvalid)
 	}
 	data, err := payload(data, "null")
 	if err != nil {

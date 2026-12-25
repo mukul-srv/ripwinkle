@@ -58,7 +58,7 @@ func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err err
 	if p.Queue == "" {
 		p.Queue = defaultQueue
 	}
-	if p.WorkerID == "" || p.Max <= 0 || len(p.Workflows) == 0 {
+	if p.WorkerID == "" || p.Max <= 0 || len(p.Workflows) == 0 || tooLong(p.WorkerID, p.Queue) {
 		return nil, fmt.Errorf("%w: claim", ErrInvalid)
 	}
 	if err := s.ensureQueue(ctx, p.Queue); err != nil {

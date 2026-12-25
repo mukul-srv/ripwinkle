@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"math"
 )
 
 // Queue limits; nil means no limit.
@@ -19,8 +20,8 @@ const queueCols = `name, max_running, max_running_per_key, max_depth, starts_per
 
 // SetQueue replaces the whole configuration of a queue.
 func (s *Store) SetQueue(ctx context.Context, q Queue) error {
-	bad := func(p *int) bool { return p != nil && *p <= 0 }
-	if q.Name == "" || bad(q.MaxRunning) || bad(q.MaxRunningPerKey) || bad(q.MaxDepth) ||
+	bad := func(p *int) bool { return p != nil && (*p <= 0 || *p > math.MaxInt32) }
+	if q.Name == "" || tooLong(q.Name) || bad(q.MaxRunning) || bad(q.MaxRunningPerKey) || bad(q.MaxDepth) ||
 		(q.StartsPerSecond != nil && !(*q.StartsPerSecond > 0 && *q.StartsPerSecond <= 1e9)) {
 		return fmt.Errorf("%w: queue", ErrInvalid)
 	}

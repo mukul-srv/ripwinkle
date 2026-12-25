@@ -40,7 +40,7 @@ func (s *Store) SetSchedule(ctx context.Context, sc Schedule, next NextTime) err
 	if sc.Queue == "" {
 		sc.Queue = defaultQueue
 	}
-	if sc.Name == "" || sc.Workflow == "" || (sc.Overlap != "skip" && sc.Overlap != "allow") {
+	if sc.Name == "" || sc.Workflow == "" || tooLong(sc.Name, sc.Workflow, sc.Queue) || (sc.Overlap != "skip" && sc.Overlap != "allow") {
 		return fmt.Errorf("%w: schedule", ErrInvalid)
 	}
 	input, err := payload(sc.Input, "null")

@@ -97,10 +97,9 @@ const historyStart = "-1.0"
 // bytes but at least one, and the cursor of the rest ("" if there is none).
 // unwind_started comes with the first page.
 func historyPage(ctx context.Context, q querier, runID, cursor string, budget int) ([]*Event, string, error) {
-	var seq int
 	var id int64
 	a, b, _ := strings.Cut(cursor, ".")
-	seq, err1 := strconv.Atoi(a)
+	seq, err1 := strconv.ParseInt(a, 10, 32)
 	id, err2 := strconv.ParseInt(b, 10, 64)
 	if err1 != nil || err2 != nil {
 		return nil, "", fmt.Errorf("%w: cursor", ErrInvalid)
