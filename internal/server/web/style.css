@@ -1,4 +1,4 @@
-:root { color-scheme: light dark; --line: #8886; --muted: #777; }
+:root { color-scheme: light dark; --line: #8886; --muted: light-dark(#666, #999); background: Canvas; color: CanvasText; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0 auto; max-width: 60rem; padding: 0 .75rem 3rem; font: 1rem/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
