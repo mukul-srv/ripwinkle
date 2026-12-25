@@ -3,6 +3,10 @@
 //	stepwell serve   [-addr host:port] [-dsn url] [-redis url] [gateway flags]
 //	stepwell gateway [-dsn url] [-redis url] [gateway flags]
 //	stepwell migrate [-dsn url]
+//	stepwell vet     [packages]
+//
+// vet reports code in Go workflow functions that can give another result in a
+// replay. It needs the go command.
 //
 // The gateway makes the HTTP calls of workflows. It runs inside serve if there
 // are allowed hosts, or alone. Its flags are -http-allow, -http-private,
@@ -38,6 +42,7 @@ import (
 	"github.com/mukul-srv/stepwell/internal/gateway"
 	"github.com/mukul-srv/stepwell/internal/server"
 	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/stepwell/internal/vet"
 	"github.com/mukul-srv/stepwell/internal/wake"
 )
 
@@ -52,8 +57,11 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "vet" {
+		return check(ctx, args[1:])
+	}
 	if len(args) == 0 || args[0] != "serve" && args[0] != "gateway" && args[0] != "migrate" {
-		return errors.New("usage: stepwell serve|gateway|migrate [flags]")
+		return errors.New("usage: stepwell serve|gateway|migrate [flags], or stepwell vet [packages]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	dsn := flags.String("dsn", "", "Postgres URL (STEPWELL_DSN)")
@@ -111,6 +119,23 @@ func run(ctx context.Context, args []string) error {
 		return runGateway(ctx, store.New(pool), redis, calls)
 	}
 	return serve(ctx, store.New(pool), cmp.Or(addr, os.Getenv("STEPWELL_ADDR"), "127.0.0.1:7233"), redis, calls)
+}
+
+func check(ctx context.Context, packages []string) error {
+	if len(packages) == 0 {
+		packages = []string{"./..."}
+	}
+	problems, err := vet.Check(ctx, ".", packages...)
+	if err != nil {
+		return err
+	}
+	for _, p := range problems {
+		fmt.Println(p)
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%d problems in workflow functions", len(problems))
+	}
+	return nil
 }
 
 func runGateway(ctx context.Context, st *store.Store, redisURL string, calls gateway.Config) error {
