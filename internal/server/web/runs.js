@@ -8,6 +8,10 @@ import {
 import { ACTIONS, askDeadline } from './run.js';
 import { table } from './table.js';
 
+// of one bulk action (the number of requests at a time, the most runs taken)
+const AT_A_TIME = 8;
+const MAX_BULK = 10000;
+
 const STATUSES = ['queued', 'running', 'waiting', 'succeeded', 'dead', 'cancelled', 'blocked', 'continued'];
 const VIEWS = {
   all: { label: 'All', query: {} },
@@ -196,12 +200,42 @@ export function runsPage(params, forced) {
     const failures = [];
     let deadline = null; // asked for once
     let at = 0;
+    let stop = false;
+    let fatal = null; // ends the job: the server is away or refuses
+    let cut = false; // more match than are taken
     route.job = true;
     drawSelection();
     say('');
     const progress = h('p', { role: 'status' });
-    result.replaceChildren(progress);
+    const stopButton = h('button', {
+      type: 'button',
+      onclick: () => { stop = true; stopButton.disabled = true; stopButton.textContent = 'Stopping'; },
+    }, 'Stop');
+    result.replaceChildren(progress, stopButton);
     const tally = () => `${done} done, ${skipped} skipped, ${failures.length} failed`;
+
+    async function handle(run) {
+      const send = (body = '{}') => api(runPath(run.id, '/' + what), 'POST', body);
+      try {
+        try {
+          await send();
+        } catch (err) {
+          if (err.code !== 'deadline_passed') throw err;
+          if (stop || fatal || !here()) return;
+          deadline ??= askDeadline(); // no await: the runs in flight cannot ask again
+          if (!deadline) throw err;
+          await send(JSON.stringify({ deadline_ms: deadline }));
+        }
+        done++;
+      } catch (err) {
+        if (err.away || [401, 403, 503].includes(err.status)) throw err;
+        // a run whose state changed meanwhile is skipped, not an error
+        const now = err.code === 'invalid_state' ? await api(runPath(run.id)) : null;
+        if (err.code === 'not_found' || (now && !can(now))) skipped++;
+        else failures.push([run.id, err.message]);
+      }
+    }
+
     try {
       if (whole) {
         runs = [];
@@ -212,12 +246,20 @@ export function runsPage(params, forced) {
           if (!here()) return;
           runs.push(...page.runs);
           cursor = page.next_cursor;
-        } while (cursor);
+        } while (cursor && runs.length < MAX_BULK && !stop);
+        if (stop) {
+          show(`${label} stopped while collecting: nothing was changed.`);
+          return;
+        }
+        cut = !!cursor || runs.length > MAX_BULK;
+        runs = runs.slice(0, MAX_BULK);
       }
       const todo = runs.filter(can);
-      skipped = runs.length - todo.length;
+      const unfit = runs.length - todo.length;
+      skipped = unfit;
       let text = `${label} ${todo.length} ${todo.length === 1 ? 'run' : 'runs'}` +
         (whole ? `: all that match ${words(filter)}` : ` selected from the list with ${words(filter)}`) + '.';
+      if (cut) text += ` More than ${MAX_BULK} match: only the first ${MAX_BULK} are taken.`;
       if (skipped) text += ` ${skipped} more cannot be handled this way and are skipped.`;
       if (what === 'retry' && todo.length > 1) {
         const limited = new Set((await api('/v1/queues')).queues
@@ -230,33 +272,25 @@ export function runsPage(params, forced) {
         result.replaceChildren(...(todo.length ? [] : [h('p', {}, `${label}: none of these runs can be handled this way.`)]));
         return;
       }
-      for (; at < todo.length; at++) {
-        const run = todo[at];
-        progress.textContent = `${label}: ${at + 1} of ${todo.length}`;
-        const send = (body = '{}') => api(runPath(run.id, '/' + what), 'POST', body);
-        try {
+      stopButton.focus();
+      const worker = async () => {
+        while (!stop && !fatal && at < todo.length && here()) {
           try {
-            await send();
+            await handle(todo[at++]);
           } catch (err) {
-            if (err.code !== 'deadline_passed') throw err;
-            if (!here()) return;
-            deadline ??= askDeadline();
-            if (!deadline) throw err;
-            await send(JSON.stringify({ deadline_ms: deadline }));
+            fatal ||= err;
           }
-          done++;
-        } catch (err) {
-          if (err.away || [401, 403, 503].includes(err.status)) throw err;
-          // a run whose state changed meanwhile is skipped, not an error
-          const now = err.code === 'invalid_state' ? await api(runPath(run.id)) : null;
-          if (err.code === 'not_found' || (now && !can(now))) skipped++;
-          else failures.push([run.id, err.message]);
+          progress.textContent = `${label}: ${done + failures.length + skipped - unfit} of ${todo.length}`;
         }
-        if (!here()) return;
-      }
+      };
+      progress.textContent = `${label}: 0 of ${todo.length}`;
+      await Promise.all(Array.from({ length: AT_A_TIME }, worker));
+      if (!here()) return;
+      if (fatal) throw fatal;
       selected.clear();
       everything = false;
-      show(`${label} finished: ${tally()}.`);
+      const left = runs.length - done - skipped - failures.length;
+      show(stop && left ? `${label} stopped: ${tally()}, ${left} not done.` : `${label} finished: ${tally()}.`);
     } catch (err) {
       const stopped = `${label} stopped: ${tally()}, ${Math.max(runs.length - done - skipped - failures.length, 0)} not done.`;
       if (err.status === 401) return app.login(`The token was not accepted. ${stopped}`);
