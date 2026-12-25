@@ -110,6 +110,7 @@ func (s *Server) Handler() http.Handler {
 	route("POST /v1/worker/runs/{id}/finish", worker, s.finish)
 	route("POST /v1/worker/runs/{id}/release", worker, s.release)
 
+	dashboard(mux)
 	mux.HandleFunc("GET /metrics", s.scrape)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
