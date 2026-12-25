@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -721,6 +722,7 @@ func (s *Store) StartChild(ctx context.Context, runID string, epoch int64, seq i
 func (s *Store) Suspend(ctx context.Context, runID string, epoch int64, wakeAt *time.Time) error {
 	return s.leased(ctx, runID, epoch, true, func(tx pgx.Tx, r *Run) error {
 		ready := r.WakePending
+		var waitingFor []string // signal names not sent yet; nil is NULL
 		if r.CancelReason != nil && r.UnwindAt == nil {
 			if empty, err := noHistory(ctx, tx, r); err != nil || empty {
 				if err != nil {
@@ -728,9 +730,8 @@ func (s *Store) Suspend(ctx context.Context, runID string, epoch int64, wakeAt *
 				}
 				return endRequested(ctx, tx, r)
 			}
-			ready = true
-		}
-		if !ready {
+			ready = true // to unwind: no wait will complete
+		} else {
 			waits, err := openWaits(ctx, tx, r)
 			if err != nil {
 				return err
@@ -739,18 +740,21 @@ func (s *Store) Suspend(ctx context.Context, runID string, epoch int64, wakeAt *
 				if w.kind != "signal" {
 					continue
 				}
+				var sent bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM signals
-					WHERE run_id = $1 AND name = $2 AND consumed_at IS NULL)`, r.ID, w.name).Scan(&ready); err != nil {
+					WHERE run_id = $1 AND name = $2 AND consumed_at IS NULL)`, r.ID, w.name).Scan(&sent); err != nil {
 					return err
 				}
-				if ready {
-					break
+				if sent {
+					ready = true
+				} else if !slices.Contains(waitingFor, w.name) {
+					waitingFor = append(waitingFor, w.name)
 				}
 			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE runs SET status = 'waiting', lease_until = NULL, wake_pending = false,
-			run_at = CASE WHEN $2 THEN clock_timestamp() ELSE coalesce($3, 'infinity'::timestamptz) END
-			WHERE id = $1`, r.ID, ready, wakeAt)
+			run_at = CASE WHEN $2 THEN clock_timestamp() ELSE coalesce($3, 'infinity'::timestamptz) END,
+			waiting_for = $4 WHERE id = $1`, r.ID, ready, wakeAt, waitingFor)
 		return err
 	})
 }

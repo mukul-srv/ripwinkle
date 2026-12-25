@@ -604,7 +604,8 @@ func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessag
 		}
 		for _, w := range waits {
 			if w.kind == "signal" && w.name == name {
-				_, err = tx.Exec(ctx, `UPDATE runs SET run_at = least(run_at, clock_timestamp()) WHERE id = $1`, r.ID)
+				_, err = tx.Exec(ctx, `UPDATE runs SET run_at = least(run_at, clock_timestamp()),
+					waiting_for = nullif(array_remove(waiting_for, $2), '{}') WHERE id = $1`, r.ID, name)
 				return err
 			}
 		}

@@ -151,6 +151,8 @@ type Run struct {
 	ClaimedAt      *time.Time      `db:"claimed_at" json:"-"`
 	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
 	FinishedAt     *time.Time      `db:"finished_at" json:"finished_at,omitempty"`
+	WaitingFor     []string        `db:"waiting_for" json:"waiting_for,omitempty"` // signal names
+	DismissedAt    *time.Time      `db:"dismissed_at" json:"dismissed_at,omitempty"`
 }
 
 const runCols = `id, num, workflow, queue, status, input, output, error, priority,
@@ -159,7 +161,7 @@ const runCols = `id, num, workflow, queue, status, input, output, error, priorit
 	wake_pending, history_len, history_bytes, events_pruned,
 	(history_len >= 8000 OR history_bytes >= 53687091) AS near_limit, -- 80% of the limits
 	idempotency_key, concurrency_key, parent_id, parent_seq,
-	detached, first_id, key_input, claimed_at, created_at, finished_at`
+	detached, first_id, key_input, claimed_at, created_at, finished_at, waiting_for, dismissed_at`
 
 func getRun(ctx context.Context, q querier, id, suffix string) (*Run, error) {
 	runs, err := collect[Run](ctx, q, `SELECT `+runCols+` FROM runs WHERE id = $1 `+suffix, id)
