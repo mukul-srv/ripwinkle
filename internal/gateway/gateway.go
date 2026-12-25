@@ -1,0 +1,278 @@
+// Package gateway makes the HTTP calls of workflows. Each request goes out only
+// after Postgres has recorded that it may, and an outcome is on disk before it
+// goes to Postgres. So a call is never made again without knowing how the last
+// attempt ended, unless its mode allows that.
+package gateway
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/stepwell/internal/wake"
+)
+
+// shortcut: one slow host can take all places, limit calls per host if that
+// happens.
+const parallel = 100
+
+// Gateway is one gateway process or role.
+type Gateway struct {
+	id     string
+	store  *store.Store
+	bus    *wake.Bus
+	config Config
+	log    *slog.Logger
+	roots  *x509.CertPool // nil: those of the system
+}
+
+// New creates the spool directory.
+func New(st *store.Store, bus *wake.Bus, config Config, log *slog.Logger) (*Gateway, error) {
+	if len(config.Allow) == 0 {
+		return nil, errors.New("the gateway needs a list of allowed hosts: set STEPWELL_HTTP_ALLOW")
+	}
+	if err := os.MkdirAll(config.Spool, 0o700); err != nil {
+		return nil, fmt.Errorf("spool: %w", err)
+	}
+	return &Gateway{id: rand.Text(), store: st, bus: bus, config: config, log: log}, nil
+}
+
+// Run makes calls until ctx ends, and then waits for those on the wire.
+func (g *Gateway) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	messages, unsubscribe := g.bus.Subscribe()
+	defer unsubscribe()
+
+	// the spool goes first, or the reaper could call an answered call unknown
+	for _, e := range g.spooled() {
+		if !g.settle(e) {
+			wg.Go(func() { g.deliver(ctx, e) })
+		}
+	}
+	wg.Go(func() {
+		// Well under 10 s apart, or the store takes the pause for an outage.
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			c, cancel := context.WithTimeout(ctx, time.Minute)
+			runs, err := g.store.ReapCalls(c)
+			cancel()
+			for _, r := range runs {
+				g.announce(r)
+			}
+			if err != nil && ctx.Err() == nil {
+				g.log.Warn("gateway: reap calls", "error", err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+			}
+		}
+	})
+
+	places := make(chan struct{}, parallel)
+	freed := make(chan struct{}, 1)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for ctx.Err() == nil {
+		free := cap(places) - len(places)
+		var calls []*store.Call
+		if free > 0 {
+			var err error
+			c, cancel := context.WithTimeout(ctx, 10*time.Second)
+			calls, err = g.store.ClaimCalls(c, g.id, free)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				g.log.Warn("gateway: claim calls", "error", err)
+			}
+		}
+		for _, c := range calls {
+			places <- struct{}{}
+			wg.Go(func() {
+				g.call(ctx, c)
+				<-places
+				select {
+				case freed <- struct{}{}:
+				default:
+				}
+			})
+		}
+		if free > 0 && len(calls) == free {
+			continue // there may be more
+		}
+		for wait := true; wait; {
+			select {
+			case <-ctx.Done():
+				wait = false
+			case <-tick.C:
+				wait = false
+			case <-freed:
+				wait = free > 0 // only a full gateway has left calls behind
+			case m := <-messages:
+				wait = !m.Call
+			}
+		}
+	}
+}
+
+// call makes one attempt. ctx ends only the retries of its delivery.
+func (g *Gateway) call(ctx context.Context, c *store.Call) {
+	unsent := func(o store.Outcome) { g.deliver(ctx, entry{Call: *c, Outcome: o, Final: o.Final, Free: o.Free}) }
+	r, bad := g.config.prepare(c)
+	if bad != nil {
+		unsent(*bad)
+		return
+	}
+	conn, raw, err := g.connect(r.URL)
+	if err != nil {
+		code := codeNotSent
+		if errors.As(err, new(addressError)) {
+			code = codeAddress
+		}
+		unsent(notSent(code, clean(r.secrets.redact(err.Error()))))
+		return
+	}
+	defer raw.Close()
+	deadline := time.Now().Add(r.timeout) // from before the lease starts, so that it ends first
+	b, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	err = g.store.BeginCall(b, g.id, c)
+	cancel()
+	if errors.Is(err, store.ErrStaleLease) || errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		g.log.Warn("gateway: begin call", "run_id", c.RunID, "seq", c.Seq, "error", err)
+		o := notSent(codeNotSent, "Postgres did not confirm the start of the call")
+		o.Free = true
+		unsent(o)
+		return
+	}
+	o := r.send(conn, deadline)
+	e := entry{Call: *c, Outcome: o, Final: o.Final}
+	if err := g.save(&e); err != nil {
+		g.log.Error("gateway: the outcome is in memory only", "run_id", c.RunID, "seq", c.Seq, "error", err)
+	}
+	g.deliver(ctx, e)
+}
+
+// entry is an outcome on its way to Postgres.
+type entry struct {
+	Call    store.Call
+	Outcome store.Outcome
+	Final   bool
+	Free    bool
+	file    string // empty: not on disk
+}
+
+// deliver tries until Postgres has the outcome or ctx ends. What is on disk then
+// is delivered by the next start.
+func (g *Gateway) deliver(ctx context.Context, e entry) {
+	for !g.settle(e) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// settle reports whether nothing is left to do for an outcome.
+func (g *Gateway) settle(e entry) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	o := e.Outcome
+	o.Final, o.Free = e.Final, e.Free
+	run, err := g.store.SettleCall(ctx, &e.Call, o)
+	switch {
+	case err == nil:
+		g.announce(run)
+	case errors.Is(err, store.ErrStaleLease), errors.Is(err, store.ErrNotFound):
+		// normal if an earlier try did commit
+		g.log.Info("gateway: outcome not needed", "run_id", e.Call.RunID, "seq", e.Call.Seq, "outcome", o.Outcome)
+	default:
+		g.log.Warn("gateway: record outcome", "run_id", e.Call.RunID, "seq", e.Call.Seq, "error", err)
+		return false
+	}
+	if e.file != "" {
+		if err := os.Remove(e.file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			g.log.Warn("gateway: spool", "error", err)
+		}
+	}
+	return true
+}
+
+func (g *Gateway) announce(r *store.Run) {
+	g.bus.Publish(wake.Message{Queue: r.Queue, RunID: r.ID, Status: r.Status})
+}
+
+// save puts an outcome on disk so that it survives a crash of the machine.
+func (g *Gateway) save(e *entry) error {
+	kept := *e
+	kept.Call.Request = nil // Postgres has it
+	data, err := json.Marshal(kept)
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(g.config.Spool, fmt.Sprintf("%s-%d.json", e.Call.ID, e.Call.Epoch))
+	f, err := os.OpenFile(file+".tmp", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err := os.Rename(file+".tmp", file); err != nil {
+		return err
+	}
+	e.file = file
+	if runtime.GOOS == "windows" { // cannot sync a directory
+		return nil
+	}
+	dir, err := os.Open(g.config.Spool)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	return dir.Sync()
+}
+
+// spooled returns the outcomes that an earlier process left.
+func (g *Gateway) spooled() (out []entry) {
+	files, err := os.ReadDir(g.config.Spool)
+	if err != nil {
+		g.log.Error("gateway: spool", "error", err)
+	}
+	for _, f := range files {
+		if !strings.HasSuffix(f.Name(), ".json") {
+			continue
+		}
+		e := entry{file: filepath.Join(g.config.Spool, f.Name())}
+		data, err := os.ReadFile(e.file)
+		if err == nil {
+			err = json.Unmarshal(data, &e)
+		}
+		if err != nil || e.Call.ID == "" {
+			g.log.Error("gateway: unreadable spool file", "file", e.file, "error", err)
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
