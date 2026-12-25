@@ -388,6 +388,10 @@ func TestSecretsAreBoundToHosts(t *testing.T) {
 		`{"method":"GET","url":"https://b.test","headers":{"X":"{{secret:TOKEN}}"}}`: codeUnbound,
 		`{"method":"POST","url":"https://b.test","body":"{{secret:TOKEN}}"}`:         codeUnbound,
 		`{"method":"POST","url":"https://a.test","body":"{{secret:OTHER}}"}`:         codeUnbound,
+		`{"method":"GET","url":"http://a.test/?q={{secret:TOKEN}}"}`:                 codePlain,
+		`{"method":"GET","url":"http://a.test","headers":{"X":"{{secret:TOKEN}}"}}`:  codePlain,
+		`{"method":"POST","url":"http://a.test","body":"{{secret:TOKEN}}"}`:          codePlain,
+		`{"method":"GET","url":"http://a.test"}`:                                     "",
 	} {
 		_, o := c.prepare(&store.Call{Request: []byte(request)})
 		got := ""

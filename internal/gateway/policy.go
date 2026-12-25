@@ -122,21 +122,22 @@ var secretRE = regexp.MustCompile(`\{\{secret:([^{}]*)\}\}`)
 // secrets replaces placeholders, and removes the values it used from what comes
 // back.
 type secrets struct {
-	bound func(name string) bool // whether the host of this call may get the secret
-	used  []string
+	refuse func(name string) error // why this call may not get the secret
+	used   []string
 }
 
 var (
 	errSecret  = errors.New("secret is not set")
 	errUnbound = errors.New("secret is not bound to this host")
+	errPlain   = errors.New("secret needs an https URL")
 )
 
 func (s *secrets) expand(text string, escape func(string) string) (string, error) {
 	var err error
 	out := secretRE.ReplaceAllStringFunc(text, func(m string) string {
 		name := secretRE.FindStringSubmatch(m)[1]
-		if !s.bound(name) {
-			err = fmt.Errorf("%w: %s%s", errUnbound, secretPrefix, name)
+		if no := s.refuse(name); no != nil {
+			err = fmt.Errorf("%w: %s%s", no, secretPrefix, name)
 			return ""
 		}
 		v := os.Getenv(secretPrefix + name)

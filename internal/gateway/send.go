@@ -24,6 +24,7 @@ const (
 	codeInvalid = "invalid_request"
 	codeSecret  = "secret_missing"
 	codeUnbound = "secret_not_allowed"
+	codePlain   = "secret_needs_https"
 	codeHost    = "host_not_allowed"
 	codeAddress = "address_refused"
 	codeNotSent = "not_sent"
@@ -63,10 +64,21 @@ func (c Config) prepare(call *store.Call) (*request, *store.Outcome) {
 	if !c.allowed(template) {
 		return fail(codeHost, "host is not on the allowlist: "+template.Host)
 	}
-	r.secrets.bound = func(name string) bool { return matches(c.Secrets[name], template) }
+	r.secrets.refuse = func(name string) error {
+		if !matches(c.Secrets[name], template) {
+			return errUnbound
+		}
+		if template.Scheme != "https" {
+			return errPlain
+		}
+		return nil
+	}
 	refuse := func(err error) (*request, *store.Outcome) {
 		if errors.Is(err, errUnbound) {
 			return fail(codeUnbound, err.Error())
+		}
+		if errors.Is(err, errPlain) {
+			return fail(codePlain, err.Error())
 		}
 		return fail(codeSecret, err.Error())
 	}
