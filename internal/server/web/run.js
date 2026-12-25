@@ -4,6 +4,7 @@ import { api, canWrite, newKey, rounded, runPath } from './api.js';
 import {
   act, alive, badge, h, heading, jsonText, loading, main, payload, runHash, runLink, say, serial, sync, when,
 } from './dom.js';
+import { timelineView } from './timeline-view.js';
 
 // What can be done to a run, here and in bulk.
 export const ACTIONS = {
@@ -28,64 +29,6 @@ async function retry(id) {
     const ms = askDeadline();
     if (ms) await post(id, 'retry', JSON.stringify({ deadline_ms: ms }));
   }
-}
-
-// timeline groups events by position, in the order they first appear. A reset
-// supersedes the earlier events of the positions it covers.
-function timeline(events) {
-  const items = [];
-  const live = new Map();
-  for (const e of events) {
-    if (e.type === 'reset') {
-      for (const [seq, item] of live) {
-        if (e.data.seqs?.includes(seq) || (e.data.from_seq != null && seq >= e.data.from_seq)) {
-          item.superseded = true;
-          live.delete(seq);
-        }
-      }
-    }
-    if (e.seq == null) {
-      items.push({ events: [e] });
-    } else if (live.has(e.seq)) {
-      live.get(e.seq).events.push(e);
-    } else {
-      const item = { seq: e.seq, events: [e] };
-      live.set(e.seq, item);
-      items.push(item);
-    }
-  }
-  return items;
-}
-
-function stepState(item) {
-  const last = item.events[item.events.length - 1];
-  if (last.type === 'step_failed' || (last.type === 'http_done' && ['not_sent', 'unknown'].includes(last.data?.outcome))) return 'failed';
-  if (last.type === 'child_done' && last.data?.status !== 'succeeded') return 'failed';
-  if (['step_completed', 'marker', 'sleep_done', 'signal_received', 'signal_timeout', 'child_done', 'http_done'].includes(last.type)) return 'completed';
-  return 'pending';
-}
-
-function timelineItem(item, forkFrom) {
-  const [first] = item.events;
-  const last = item.events[item.events.length - 1];
-  const key = 'event ' + first.id;
-  if (item.seq == null) {
-    return h('li', {},
-      h('div', {}, first.type.replaceAll('_', ' ')),
-      h('div', { class: 'muted' }, when(first.created_at)),
-      first.data != null && payload(key, 'Data', first.data));
-  }
-  const child = item.events.find((e) => e.data?.child_run_id)?.data.child_run_id;
-  return h('li', { class: item.superseded && 'superseded' },
-    h('div', { class: 'row' }, h('strong', {}, `${item.seq}. ${first.name || first.type}`), badge(stepState(item)),
-      item.superseded && h('span', { class: 'muted' }, 'superseded by a retry')),
-    h('div', { class: 'muted' }, `${last.type.replaceAll('_', ' ')} · ${when(first.created_at)}` +
-      (last === first ? '' : ` · ${((new Date(last.created_at) - new Date(first.created_at)) / 1000).toFixed(3)} s`)),
-    child && h('div', {}, 'Child ', runLink(child)),
-    payload(key, `Events (${item.events.length})`, item.events.map(({ type, epoch, data, created_at }) => ({ type, epoch, created_at, data }))),
-    forkFrom && !item.superseded && h('button', {
-      type: 'button', 'data-key': 'forkat ' + item.seq, onclick: () => forkFrom(item.seq),
-    }, `Fork from step ${item.seq}`));
 }
 
 // openWait describes a position of an unfinished run that has no result yet.
@@ -167,6 +110,7 @@ export function runPage(id) {
   h('label', {}, 'New input (JSON, empty keeps the input)', input),
   h('p', {}, h('button', {}, 'Fork run')));
   const forkFrom = (seq) => { from.value = seq; from.focus(); forkForm.scrollIntoView(); };
+  const draw = timelineView(id, steps, forkFrom);
 
   let againKey = '';
   async function startAgain() {
@@ -247,7 +191,7 @@ export function runPage(id) {
     }
     const after = events.length ? events[events.length - 1].id : 0;
     const [more, kids, mail] = await Promise.all([
-      api(runPath(id, `/events?after=${after}`)),
+      api(runPath(id, `/events?view=summary&after=${after}`)),
       api('/v1/runs?' + new URLSearchParams({ parent: id, view: 'summary', limit: 100 })),
       loadSignals(),
     ]);
@@ -265,8 +209,8 @@ export function runPage(id) {
     waitingText.textContent = waiting.length ? `The run waits for: ${waiting.join(', ')}` : 'The run waits for no signal now.';
     sync(names, waiting.map((n) => [n, '', () => h('option', { value: n })]));
 
-    const items = timeline(events);
-    const open = ended ? [] : items.filter((i) => i.seq != null && !i.superseded && stepState(i) === 'pending');
+    const items = draw(run, events, canWrite());
+    const open = ended ? [] : items.filter((i) => i.seq != null && !i.superseded && i.state === 'pending');
     waits.section.hidden = !open.length;
     sync(waits.box, open.map((i) => [String(i.events[0].id), String(i.events.length), () => h('p', {}, openWait(i))]));
 
@@ -286,11 +230,6 @@ export function runPage(id) {
         type: 'button', 'data-key': 'more signals', onclick: (e) => { pages++; void act(e.target, () => {}); },
       }, 'Load more signals')],
     ]);
-
-    sync(steps, items.map((item) => [
-      String(item.events[0].id), `${item.events.length} ${!!item.superseded}`,
-      () => h('div', { class: 'card' }, h('ol', { class: 'plain' }, timelineItem(item, canWrite() && forkFrom))),
-    ]));
   }
 
   main.replaceChildren(heading('Run'), summary, actions, signalForm, data, waits.section, children.section, sent.section,

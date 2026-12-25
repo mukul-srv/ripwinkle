@@ -1,5 +1,6 @@
 const { default: AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, call, json, claim, logIn, TOKENS } = require('./fixtures');
+const recorded = require('./testdata/histories.json');
 
 const heading = (page, name) => page.getByRole('heading', { level: 1, name });
 const rows = (page) => page.locator('tbody tr');
@@ -7,10 +8,34 @@ const runID = async (workflow) => (await json(`/v1/runs?workflow=${workflow}`)).
 const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
 const PAGES = [['#/', 'Overview'], ['#/runs', 'Runs'], ['#/schedules', 'Schedules'], ['#/queues', 'Queues'], ['#/workers', 'Workers']];
 
+// seedTimeline makes a run with a failed attempt, a retry delay, a compensated
+// step, its undo, two workers and a large result, once.
+async function seedTimeline() {
+  if ((await json('/v1/runs?workflow=timeline')).runs.length) return;
+  await call('/v1/runs', 'POST', { workflow: 'timeline' });
+  let task = await claim('timeline', 'first');
+  const path = `/v1/worker/runs/${task.run.id}`;
+  const write = (...events) => call(path + '/events', 'POST', { epoch: task.epoch, events }, TOKENS.worker);
+  const event = (seq, type, name, data) => ({ seq, type, name, fp: `${name}${seq}`, data });
+  await write(event(0, 'step_intent', 'reserve', { undo: true }));
+  await write(event(0, 'step_completed', 'reserve', { attempt: 1, result: 'x'.repeat(2000) }));
+  await write(event(1, 'step_intent', 'charge', {}));
+  await write(event(1, 'step_attempt_failed', 'charge', { attempt: 1, error: { code: 'error', message: 'no' }, retry_delay_ms: 100 }));
+  await call(path + '/suspend', 'POST', { epoch: task.epoch, wake_at: new Date(Date.now() + 100) }, TOKENS.worker);
+  task = await claim('timeline', 'second');
+  await write(event(1, 'step_failed', 'charge', { attempt: 2, error: { code: 'error', message: 'no' } }));
+  // cancelled, not dead: the filter tests count the dead runs
+  await call(`/v1/runs/${task.run.id}/cancel`, 'POST', {});
+  await write({ type: 'unwind_started', data: { reason: 'cancel' } });
+  await write(event(2, 'step_completed', 'reserve', { attempt: 1, result: null }));
+  await call(path + '/finish', 'POST', { epoch: task.epoch, status: 'cancelled' }, TOKENS.worker);
+}
+
 // visit calls check on every page, with all its details open.
 async function visit(page, check) {
+  await seedTimeline();
   const hashes = [...PAGES, ['#/runs?view=action', 'Runs']];
-  for (const workflow of ['keyed', 'parent', 'broken']) hashes.push(['#/run/' + await runID(workflow), 'Run']);
+  for (const workflow of ['keyed', 'parent', 'broken', 'timeline']) hashes.push(['#/run/' + await runID(workflow), 'Run']);
   for (const [hash, name] of hashes) {
     await go(page, hash);
     await expect(heading(page, name)).toBeVisible();
@@ -247,3 +272,53 @@ for (const scheme of ['light', 'dark']) {
     await visit(page, scan);
   });
 }
+
+test('the timeline is a chart and a list', async ({ page }) => {
+  await seedTimeline();
+  await logIn(page);
+  await go(page, '#/run/' + await runID('timeline'));
+  const chart = page.locator('#main .chart');
+  await expect(chart.locator('rect.band')).toHaveCount(2);
+  await expect(chart).toContainText('second');
+  await expect(chart.locator('.pick rect.bar.retry')).toHaveCount(1);
+  await expect(chart.locator('.pick rect.bar.undo')).toHaveCount(1);
+  await expect(page.getByRole('heading', { name: 'Unwind' })).toBeVisible();
+
+  // a click in the chart opens the row of the list
+  await chart.getByText('0. reserve', { exact: true }).first().click();
+  const reserve = page.locator('details', { has: page.locator('summary', { hasText: '0. reserve' }) }).first();
+  await expect(reserve.locator('summary').first()).toBeFocused();
+  // the large result is fetched only when the events are opened
+  await reserve.getByText('Events (2)').click();
+  await expect(reserve.locator('pre')).toContainText('x'.repeat(2000));
+  await reserve.getByRole('button', { name: 'Undone by 2. reserve' }).click();
+  await expect(page.locator('summary', { hasText: '2. reserve' })).toBeFocused();
+  await reserve.getByRole('button', { name: 'Fork from step 0' }).click();
+  await expect(page.getByLabel('From step')).toBeFocused();
+
+  // the list alone, with the keyboard
+  const charge = page.locator('summary', { hasText: '1. charge' });
+  await charge.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main')).toContainText(/retry delay: \d+ ms/);
+
+  await page.setViewportSize({ width: 400, height: 800 });
+  await expect(chart).toBeVisible();
+  await expect(charge).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(400);
+});
+
+test('a long history shows the latest rows first', async ({ page }) => {
+  const rows = recorded.retries.events.filter((e) => e.seq == null);
+  await call('/v1/runs', 'POST', { workflow: 'long' });
+  const id = await runID('long');
+  const events = Array.from({ length: 600 }, (_, i) => ({ ...rows[0], id: i + 1, seq: i, type: 'marker', name: 'now', data: { value: i } }));
+  await page.route('**/events?view=summary&after=0', (route) => route.fulfill({ json: { events } }));
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  const summaries = page.locator('#main summary', { hasText: '. now' });
+  await expect(summaries).toHaveCount(500);
+  await expect(summaries.first()).toContainText('100. now');
+  await page.getByRole('button', { name: 'Show 100 more of 100 hidden rows' }).click();
+  await expect(summaries).toHaveCount(600);
+});

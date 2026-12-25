@@ -54,3 +54,25 @@ td[data-label="Detail"] { max-width: 16rem; max-height: 3em; }
   td:empty { display: none; }
   td[data-label]:not([data-label="State"])::before { content: attr(data-label) ": "; color: var(--muted); }
 }
+.chart svg { display: block; overflow: hidden; font-size: .75rem; fill: currentColor; }
+.chart .row { font-size: .75rem; }
+.chart .row svg { display: inline; }
+.pick { cursor: pointer; }
+.band { fill: #8881; }
+.band.odd { fill: #8883; }
+.edge { stroke: #888; }
+.edge.approximate { stroke-dasharray: 3 3; }
+.crashed .edge { stroke: light-dark(#b3261e, #ff8a80); stroke-width: 3; }
+.crashed text { fill: light-dark(#b3261e, #ff8a80); }
+.fold rect { fill: #8885; }
+.unwind { stroke: currentColor; stroke-dasharray: 6 3; }
+.bar.queue { fill: #999; }
+.bar.attempt { fill: light-dark(#176b2c, #6ddb85); }
+.bar.retry { fill: light-dark(#e0a458, #8a6a3a); }
+.bar.sleep { fill: light-dark(#8d8fd6, #6a6cb0); }
+.bar.signal { fill: light-dark(#b07ac9, #9a62b5); }
+.bar.gateway { fill: light-dark(#0b57d0, #8ab4f8); }
+.bar.child { fill: light-dark(#00838f, #4dd0e1); }
+.bar.undo { fill: light-dark(#8a5300, #ffc266); }
+.bar.failed { fill: light-dark(#b3261e, #ff8a80); }
+.bar.open { opacity: .5; }
