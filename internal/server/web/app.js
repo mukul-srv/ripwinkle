@@ -12,6 +12,7 @@ let token = sessionStorage.getItem('token') || '';
 let view = null; // {refresh} of the page shown
 let shown = 0; // counts pages, so that a late answer cannot draw over a newer one
 let stream = null;
+let pollFailed = false; // the message shown is from a poll
 
 // h makes an element. Strings become text.
 function h(tag, attrs = {}, ...children) {
@@ -39,7 +40,7 @@ async function api(path, method = 'GET', body) {
   throw err;
 }
 
-const say = (text) => { $('message').textContent = text; };
+const say = (text) => { pollFailed = false; $('message').textContent = text; };
 
 function failed(err) {
   if (err.status === 401) return login(token ? 'The token was not accepted.' : '');
@@ -88,13 +89,14 @@ function payload(key, label, value) {
 
 // act runs a button's request, then draws the page again.
 async function act(button, request) {
+  const page = shown;
   button.disabled = true;
   say('');
   try {
     await request();
     await view?.refresh(true);
   } catch (err) {
-    failed(err);
+    if (page === shown) failed(err);
   } finally {
     button.disabled = false;
   }
@@ -267,12 +269,13 @@ function runPage(id) {
   const forkForm = h('form', {
     onsubmit: (e) => {
       e.preventDefault();
+      const page = shown;
       act(e.submitter || from, async () => {
         const text = input.value.trim();
         if (text) JSON.parse(text); // the text itself is sent, so large numbers stay exact
         const fork = await api(`/v1/runs/${encodeURIComponent(id)}/fork`, 'POST',
           `{"from_seq":${Number(from.value)}${text && `,"input":${text}`}}`);
-        location.hash = '#/run/' + encodeURIComponent(fork.id);
+        if (page === shown) location.hash = '#/run/' + encodeURIComponent(fork.id);
       });
     },
   }, h('h2', {}, 'Fork'),
@@ -339,10 +342,11 @@ function queuesPage() {
         e.preventDefault();
         const body = { paused: paused.checked };
         for (const [field, , el] of inputs) if (el.value !== '') body[field] = Number(el.value);
+        const page = shown;
         act(e.submitter || paused, async () => {
           await api('/v1/queues/' + encodeURIComponent(name), 'PUT', JSON.stringify(body));
           state.dirty = false;
-          say(`Saved ${name}.`);
+          if (page === shown) say(`Saved ${name}.`);
         });
       },
     }, h('h2', {}, name),
@@ -391,10 +395,14 @@ async function show() {
 }
 
 async function refresh() {
+  const page = shown;
   try {
     await view?.refresh();
+    if (page === shown && pollFailed) say('');
   } catch (err) {
+    if (page !== shown) return; // a page already left
     failed(err);
+    pollFailed = true;
   }
 }
 
@@ -432,17 +440,21 @@ async function listen(signal) {
   }
 }
 
-function login(problem) {
+// keep leaves the token stored, for errors that do not say it is wrong.
+function login(problem, keep = false) {
   stream?.abort();
   stream = null;
   view = null;
   shown++;
-  token = '';
-  sessionStorage.removeItem('token');
+  if (!keep) {
+    token = '';
+    sessionStorage.removeItem('token');
+  }
   $('nav').hidden = $('logout').hidden = true;
   $('live').textContent = '';
   say(problem);
   const field = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+  field.value = token;
   main.replaceChildren(h('form', {
     onsubmit: (e) => {
       e.preventDefault();
@@ -459,7 +471,7 @@ async function start() {
   } catch (err) {
     if (err.status === 401) return login(token ? 'The token was not accepted.' : '');
     if (err.status === 403) return login('This token cannot read runs.');
-    login(err.message);
+    login(err.message, true);
     return;
   }
   if (token) sessionStorage.setItem('token', token);
