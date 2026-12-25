@@ -11,7 +11,6 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -24,10 +23,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mukul-srv/stepwell/internal/enginetest"
 	"github.com/mukul-srv/stepwell/internal/gateway"
-	"github.com/mukul-srv/stepwell/internal/server"
-	"github.com/mukul-srv/stepwell/internal/store"
-	"github.com/mukul-srv/stepwell/internal/wake"
 )
 
 // These tests use a real server and Postgres. Some kill a real worker process:
@@ -105,46 +102,22 @@ func (c *calls) all() []string {
 func newWorld(t *testing.T, target http.HandlerFunc) *world {
 	t.Helper()
 	t.Parallel()
-	dsn := os.Getenv("STEPWELL_TEST_DSN")
-	if dsn == "" {
-		dsn = "postgres://stepwell:stepwell@127.0.0.1:55432/stepwell"
-	}
-	u, err := url.Parse(dsn)
-	must(t, err)
-	schema := fmt.Sprintf("stepwell_sdk_%d", rand.Int64())
-	q := u.Query()
-	q.Set("search_path", schema)
-	q.Set("pool_max_conns", "6")
-	u.RawQuery = q.Encode()
-	w := &world{t: t, dsn: u.String()}
-	w.pool, err = pgxpool.New(ctx, w.dsn)
-	must(t, err)
-	t.Cleanup(w.pool.Close)
-	w.sql("CREATE SCHEMA " + schema)
-	t.Cleanup(func() { w.sql("DROP SCHEMA " + schema + " CASCADE") })
-	must(t, store.Migrate(ctx, w.pool))
+	e := enginetest.New(t)
+	w := &world{t: t, pool: e.Pool, dsn: e.DSN, Client: NewClient(e.URL, "")}
 	w.sql(EffectsSchema)
 	w.sql("CREATE TABLE calls (id bigserial, what text)")
-
-	st := store.New(w.pool)
-	bus, err := wake.New("redis://127.0.0.1:1") // it must work without Redis
-	must(t, err)
-	s := server.New(st, bus, server.Tokens{}, quiet)
-	running, cancel := context.WithCancel(ctx)
-	var wg sync.WaitGroup
-	wg.Go(func() { s.Run(running) })
 	if target != nil {
 		w.target = httptest.NewServer(target)
 		t.Cleanup(w.target.Close)
 		config, err := gateway.ParseConfig(strings.TrimPrefix(w.target.URL, "http://"), "127.0.0.0/8", "", t.TempDir())
 		must(t, err)
-		g, err := gateway.New(st, bus, config, quiet)
+		g, err := gateway.New(e.Store, e.Bus, config, quiet)
 		must(t, err)
+		running, cancel := context.WithCancel(ctx)
+		var wg sync.WaitGroup
 		wg.Go(func() { g.Run(running) })
+		t.Cleanup(func() { cancel(); wg.Wait() })
 	}
-	web := httptest.NewServer(s.Handler())
-	w.Client = NewClient(web.URL, "")
-	t.Cleanup(func() { cancel(); web.Close(); wg.Wait() })
 	return w
 }
 
