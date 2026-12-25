@@ -55,7 +55,7 @@ export function build(run, events) {
     }
     if (e.type === 'reset') {
       for (const [seq, row] of live) {
-        if (e.data.seqs?.includes(seq) || (e.data.from_seq != null && seq >= e.data.from_seq)) {
+        if (e.data?.seqs?.includes(seq) || seq >= (e.data?.from_seq ?? Infinity)) {
           row.superseded = true;
           live.delete(seq);
           old.set(seq, [...(old.get(seq) || []), row]);
@@ -70,7 +70,7 @@ export function build(run, events) {
     } else {
       const row = {
         id: e.id, seq: e.seq, name: e.name || e.type, events: [e], segments: [], superseded: false,
-        replaced: old.get(e.seq) || [], undo: !!unwind && e.seq >= unwind.data.at_seq, undoes: null, undoneBy: [],
+        replaced: old.get(e.seq) || [], undo: !!unwind && e.seq >= unwind.data?.at_seq, undoes: null, undoneBy: [],
       };
       old.delete(e.seq);
       live.set(e.seq, row);

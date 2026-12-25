@@ -100,7 +100,7 @@ function events(runID, key, name, list) {
       if (!e.target.open || full) return;
       try {
         full = await Promise.all(list.map(async (ev) => (ev.omitted
-          ? (await api(runPath(runID, `/events?after=${ev.id - 1}&limit=1`))).events[0] : ev)));
+          ? (await api(runPath(runID, `/events?after=${ev.id - 1}&limit=1`))).events[0] ?? ev : ev)));
       } catch (err) {
         note.textContent = `Cannot load: ${err.message}. Close and open to try again.`;
         return;
