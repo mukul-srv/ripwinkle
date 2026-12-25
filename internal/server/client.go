@@ -100,14 +100,57 @@ func number(r *http.Request, name string) (int64, error) {
 	return n, nil
 }
 
+// timestamp reads an RFC 3339 time; an absent one is the zero time.
+func timestamp(r *http.Request, name string) (time.Time, error) {
+	v := r.URL.Query().Get(name)
+	if v == "" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, v)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %s", store.ErrInvalid, name)
+	}
+	return t, nil
+}
+
+func summaryView(r *http.Request) (bool, error) {
+	switch r.URL.Query().Get("view") {
+	case "":
+		return false, nil
+	case "summary":
+		return true, nil
+	}
+	return false, fmt.Errorf("%w: view", store.ErrInvalid)
+}
+
 func (s *Server) listRuns(r *http.Request) (int, any, error) {
 	limit, err := number(r, "limit")
 	if err != nil {
 		return 0, nil, err
 	}
 	q := r.URL.Query()
-	runs, next, err := s.store.ListRuns(r.Context(), store.RunFilter{Status: q.Get("status"),
-		Workflow: q.Get("workflow"), Queue: q.Get("queue"), Cursor: q.Get("cursor"), Limit: int(limit)})
+	f := store.RunFilter{Status: q.Get("status"), Workflow: q.Get("workflow"), Queue: q.Get("queue"),
+		Worker: q.Get("worker"), Parent: q.Get("parent"), ConcurrencyKey: q.Get("concurrency_key"),
+		IdempotencyKey: q.Get("idempotency_key"), WaitingFor: q.Get("waiting_for"),
+		Cursor: q.Get("cursor"), Limit: int(limit)}
+	if f.Summary, err = summaryView(r); err != nil {
+		return 0, nil, err
+	}
+	if f.CreatedAfter, err = timestamp(r, "created_after"); err != nil {
+		return 0, nil, err
+	}
+	if f.CreatedBefore, err = timestamp(r, "created_before"); err != nil {
+		return 0, nil, err
+	}
+	switch v := q.Get("dismissed"); v {
+	case "":
+	case "true", "false":
+		yes := v == "true"
+		f.Dismissed = &yes
+	default:
+		return 0, nil, fmt.Errorf("%w: dismissed", store.ErrInvalid)
+	}
+	runs, next, err := s.store.ListRuns(r.Context(), f)
 	return http.StatusOK, map[string]any{"runs": runs, "next_cursor": next}, err
 }
 

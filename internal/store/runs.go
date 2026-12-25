@@ -144,10 +144,54 @@ func (s *Store) GetRun(ctx context.Context, id string) (*Run, error) {
 	return getRun(ctx, s.pool, id, "")
 }
 
+// RunFilter selects runs; an empty field selects all.
 type RunFilter struct {
-	Status, Workflow, Queue string
-	Cursor                  string // from the previous page
-	Limit                   int    // default 50, at most 500
+	Status                         string // a comma list
+	Workflow, Queue                string
+	Worker, Parent                 string
+	ConcurrencyKey, IdempotencyKey string
+	WaitingFor                     string // a signal name, or * for any
+	CreatedAfter, CreatedBefore    time.Time
+	Dismissed                      *bool
+	Summary                        bool   // no input or output, and error_preview for error
+	Cursor                         string // from the previous page
+	Limit                          int    // default 50, at most 500
+}
+
+// where returns the conditions of f and their arguments. Only the filters that
+// are set appear, so that Postgres can plan for them.
+func (f RunFilter) where() (string, []any) {
+	cond, args := "true", []any{}
+	add := func(c string, v any) {
+		args = append(args, v)
+		cond += " AND " + strings.ReplaceAll(c, "?", "$"+strconv.Itoa(len(args)))
+	}
+	if f.Status != "" {
+		add("status = ANY(?)", strings.Split(f.Status, ","))
+	}
+	for _, c := range [...]struct{ column, value string }{
+		{"workflow", f.Workflow}, {"queue", f.Queue}, {"worker_id", f.Worker}, {"parent_id", f.Parent},
+		{"concurrency_key", f.ConcurrencyKey}, {"idempotency_key", f.IdempotencyKey},
+	} {
+		if c.value != "" {
+			add(c.column+" = ?", c.value)
+		}
+	}
+	if f.WaitingFor == "*" {
+		cond += " AND waiting_for IS NOT NULL"
+	} else if f.WaitingFor != "" {
+		add("waiting_for @> ARRAY[?::text]", f.WaitingFor)
+	}
+	if !f.CreatedAfter.IsZero() {
+		add("created_at > ?", f.CreatedAfter)
+	}
+	if !f.CreatedBefore.IsZero() {
+		add("created_at < ?", f.CreatedBefore)
+	}
+	if f.Dismissed != nil {
+		add("(dismissed_at IS NOT NULL) = ?", *f.Dismissed)
+	}
+	return cond, args
 }
 
 // ListRuns returns runs newest first. next is empty on the last page. The cursor
@@ -169,15 +213,19 @@ func (s *Store) ListRuns(ctx context.Context, f RunFilter) (runs []*Run, next st
 		f.Limit = 50
 	}
 	f.Limit = min(f.Limit, 500)
+	cols := runCols
+	if f.Summary {
+		cols = summaryCols
+	}
+	cond, args := f.where()
+	query := fmt.Sprintf(`SELECT %s FROM runs WHERE %s AND ($%d::bigint = 0 OR num < $%[3]d) ORDER BY num DESC LIMIT $%d`,
+		cols, cond, len(args)+1, len(args)+2)
 	only, known := s.placed.Load(f.Queue) // the other shards have none, and may be down
 	pages, err := each(s, func(s *Store) ([][]*Run, error) {
 		if known && only != s.num {
 			return [][]*Run{nil}, nil
 		}
-		page, err := collect[Run](ctx, s.pool, `SELECT `+runCols+` FROM runs
-			WHERE ($1 = '' OR status = $1) AND ($2 = '' OR workflow = $2) AND ($3 = '' OR queue = $3)
-			AND ($4::bigint = 0 OR num < $4) ORDER BY num DESC LIMIT $5`,
-			f.Status, f.Workflow, f.Queue, before[s.num], f.Limit+1)
+		page, err := collect[Run](ctx, s.pool, query, append(slices.Clone(args), before[s.num], f.Limit+1)...)
 		return [][]*Run{page}, err
 	})
 	if err != nil {
