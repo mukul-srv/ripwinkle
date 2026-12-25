@@ -333,36 +333,54 @@ func eventData(ctx context.Context, tx pgx.Tx, e NewEvent) (map[string]json.RawM
 	if len(data["result"]) > MaxPayload || len(data["error"]) > MaxPayload || len(data["value"]) > MaxPayload {
 		return nil, ErrTooLarge
 	}
+	if raw, ok := data["undo"]; ok && e.Type == "step_intent" {
+		var undo *bool
+		if err := json.Unmarshal(raw, &undo); err != nil {
+			return nil, fmt.Errorf("%w: undo", ErrInvalid)
+		}
+	}
 	f, ok := relative[e.Type]
 	if !ok {
 		return data, nil
 	}
+	var ms *int64 // null means absent
 	if raw, ok := data[f[0]]; ok {
-		var ms int64
-		if err := json.Unmarshal(raw, &ms); err != nil || ms < 0 || ms > math.MaxInt64/int64(time.Millisecond) {
+		if err := json.Unmarshal(raw, &ms); err != nil ||
+			ms != nil && (*ms < 0 || *ms > math.MaxInt64/int64(time.Millisecond)) {
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, f[0])
 		}
+		delete(data, f[0])
+	}
+	if ms != nil {
 		var now time.Time
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 			return nil, err
 		}
-		at, err := json.Marshal(now.Add(time.Duration(ms) * time.Millisecond))
+		at, err := json.Marshal(now.Add(time.Duration(*ms) * time.Millisecond))
 		if err != nil {
 			return nil, err
 		}
-		delete(data, f[0])
 		data[f[1]] = at
 	}
-	var at *time.Time
-	if raw, ok := data[f[1]]; ok {
-		if err := json.Unmarshal(raw, &at); err != nil {
-			return nil, fmt.Errorf("%w: %s", ErrInvalid, f[1])
+	for _, other := range relative { // also the times that belong to another type
+		if _, err := eventTime(data, other[1]); err != nil {
+			return nil, err
 		}
 	}
-	if at == nil && e.Type == "sleep_started" {
+	if at, _ := eventTime(data, f[1]); at == nil && e.Type == "sleep_started" {
 		return nil, fmt.Errorf("%w: sleep_started needs wake_at or delay_ms", ErrInvalid)
 	}
 	return data, nil
+}
+
+// eventTime reads an absolute time of an event; absent and null are nil.
+func eventTime(data map[string]json.RawMessage, field string) (at *time.Time, err error) {
+	if raw, ok := data[field]; ok {
+		if err := json.Unmarshal(raw, &at); err != nil {
+			return nil, fmt.Errorf("%w: %s", ErrInvalid, field)
+		}
+	}
+	return at, nil
 }
 
 // repeated returns the stored event that e repeats, so that a worker may send a

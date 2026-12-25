@@ -550,3 +550,41 @@ func TestPrune(t *testing.T) {
 		get(t, s, id)
 	}
 }
+
+func TestNullDurationIsAbsent(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	equal(t, string(add(t, s, task, 0, "signal_waiting", "go", `{"timeout_ms":null}`).Data), `{}`)
+	equal(t, string(add(t, s, task, 1, "step_attempt_failed", "a", `{"attempt":1,"retry_delay_ms":null}`).Data),
+		`{"attempt":1}`)
+	_, err := appendEv(s, task, 2, "sleep_started", "nap", `{"delay_ms":null}`)
+	wantErr(t, err, ErrInvalid)
+	at := `{"wake_at":"2100-01-01T00:00:00Z"}`
+	equal(t, string(add(t, s, task, 2, "sleep_started", "nap", `{"delay_ms":null,`+at[1:]).Data), at)
+	task = reclaim(t, s, task)
+	equal(t, summary(task.Events), "[0:signal_waiting 1:step_attempt_failed 2:sleep_started]")
+}
+
+// One bad event must not stop the claims of its queue.
+func TestMalformedEventDoesNotPoisonClaim(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	for _, bad := range []NewEvent{
+		{0, "sleep_started", "z", js(`{"delay_ms":1,"timeout_at":"x"}`), ""},
+		{0, "signal_waiting", "z", js(`{"wake_at":7}`), ""},
+		{0, "step_attempt_failed", "z", js(`{"retry_at":"x"}`), ""},
+		{0, "step_intent", "z", js(`{"undo":"yes"}`), ""},
+	} {
+		_, err := s.AppendEvents(ctx, task.Run.ID, task.Epoch, []NewEvent{bad})
+		wantErr(t, err, ErrInvalid)
+	}
+	add(t, s, task, 0, "sleep_started", "z", `{"delay_ms":0,"Wake_At":"x","TIMEOUT_AT":"x"}`)
+	add(t, s, task, 1, "signal_waiting", "z", ``)
+	must(t, s.Suspend(ctx, task.Run.ID, task.Epoch, ptr(time.Now().Add(-time.Minute))))
+	create(t, s, NewRun{})
+	tasks := claim(t, s, "wf", 5)
+	equal(t, len(tasks), 2)
+	equal(t, summary(tasks[0].Events), "[0:sleep_started 0:sleep_done 1:signal_waiting]")
+}

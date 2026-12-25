@@ -137,20 +137,17 @@ func openWaits(ctx context.Context, tx pgx.Tx, r *Run) ([]wait, error) {
 			(r.UnwindAt != nil && *e.Seq < *r.UnwindAt) {
 			continue
 		}
-		var d struct {
-			WakeAt    *time.Time `json:"wake_at"`
-			TimeoutAt *time.Time `json:"timeout_at"`
+		// a map, not a struct, whose fields would also match "WAKE_AT", which
+		// AppendEvents does not check: an error here fails the whole claim
+		var data map[string]json.RawMessage
+		if err := json.Unmarshal(e.Data, &data); err != nil {
+			return nil, err
 		}
-		if len(e.Data) > 0 {
-			if err := json.Unmarshal(e.Data, &d); err != nil {
-				return nil, err
-			}
+		until, err := eventTime(data, relative[e.Type][1])
+		if err != nil {
+			return nil, err
 		}
-		w := wait{seq: *e.Seq, kind: kind(e.Type), name: e.Name, fp: e.FP, until: d.TimeoutAt}
-		if w.kind == "sleep" {
-			w.until = d.WakeAt
-		}
-		out = append(out, w)
+		out = append(out, wait{seq: *e.Seq, kind: kind(e.Type), name: e.Name, fp: e.FP, until: until})
 	}
 	return out, nil
 }
