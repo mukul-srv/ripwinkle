@@ -65,7 +65,7 @@ await client.setQueue("slow", { maxRunning: 2, startsPerSecond: 1.5, paused: tru
 const { queues } = await client.do("GET", "/v1/queues");
 assert.deepEqual(queues.find((q: any) => q.name === "slow"), { name: "slow", max_running: 2, starts_per_second: 1.5, paused: true });
 await assert.rejects(client.setQueue("slow", { maxDepth: 0 }), (e) => e instanceof ApiError && e.code === "invalid");
-await assert.rejects(client.setQueue("slow", { startsPerSecond: NaN }), /invalid|not a/);
+await assert.rejects(client.setQueue("slow", { startsPerSecond: Number.NaN }), /invalid|not a/);
 
 stop.abort();
 await working;

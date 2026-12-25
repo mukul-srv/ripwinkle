@@ -257,7 +257,7 @@ export function runsPage(params, forced) {
         cut = !!cursor || runs.length > MAX_BULK;
         runs = runs.slice(0, MAX_BULK);
       }
-      const todo = runs.filter(can);
+      const todo = runs.filter((r) => can(r));
       const unfit = runs.length - todo.length;
       skipped = unfit;
       let text = `${label} ${todo.length} ${todo.length === 1 ? 'run' : 'runs'}` +
@@ -277,7 +277,7 @@ export function runsPage(params, forced) {
       }
       stopButton.focus();
       const worker = async () => {
-        while (!stop && !fatal && at < todo.length && here()) {
+        while (!stop && !fatal && at < todo.length && here()) { // NOSONAR: the Stop button sets stop during the await
           try {
             await handle(todo[at++]);
           } catch (err) {

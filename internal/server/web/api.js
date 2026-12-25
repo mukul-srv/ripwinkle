@@ -15,7 +15,9 @@ export const headers = () => ({
 function decimal(source) {
   const [, sign, int, frac = '', exp = 0] = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(source);
   const digits = (int + frac).replace(/^0+/, '');
-  const short = digits.replace(/0+$/, '');
+  let end = digits.length; // a /0+$/ here takes quadratic time
+  while (digits[end - 1] === '0') end--;
+  const short = digits.slice(0, end);
   return short ? `${sign}${short}e${Number(exp) - frac.length + digits.length - short.length}` : '0';
 }
 
