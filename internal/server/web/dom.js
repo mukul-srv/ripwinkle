@@ -33,6 +33,12 @@ export function h(tag, attrs = {}, ...children) {
 export const say = (text) => { $('message').textContent = text; };
 
 export const when = (t) => (t ? new Date(t).toLocaleString() : '');
+export function duration(ms) {
+  const s = Math.floor(ms / 1000);
+  if (s < 120) return `${s} s`;
+  if (s < 7200) return `${Math.floor(s / 60)} min`;
+  return s < 172800 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`;
+}
 export const badge = (s) => h('span', { class: 'badge ' + s }, s);
 export const runHash = (id) => '#/run/' + encodeURIComponent(id);
 export const runLink = (id) => h('a', { href: runHash(id), 'data-key': 'run ' + id }, id);
@@ -120,17 +126,22 @@ export const startCommand = () => `curl -X POST ${location.origin}/v1/runs -H "R
 // act runs a button's request, then draws the page again.
 export async function act(button, request) {
   const here = alive();
+  const key = button.dataset.key;
   button.disabled = true;
   say('');
   try {
     await request();
     if (!here()) return;
     await app.refresh(true);
-    if (here() && document.activeElement === document.body) main.querySelector('h1').focus({ preventScroll: true });
   } catch (err) {
     if (here()) app.failed(err);
   } finally {
     button.disabled = false;
+    // disabling a button drops its focus: give it back, or to its new copy
+    if (here() && document.activeElement === document.body) {
+      const next = button.isConnected ? button : key && main.querySelector(`[data-key="${CSS.escape(key)}"]`);
+      (next || main.querySelector('h1')).focus({ preventScroll: true });
+    }
   }
 }
 

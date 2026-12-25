@@ -2,10 +2,14 @@
 
 import { api, canWrite, headers, session } from './api.js';
 import { $, app, h, main, route, say } from './dom.js';
+import { overviewPage } from './overview.js';
 import { queuesPage } from './queues.js';
 import { runPage } from './run.js';
 import { runsPage } from './runs.js';
+import { schedulesPage } from './schedules.js';
+import { workersPage } from './workers.js';
 
+const PAGES = { queues: queuesPage, schedules: schedulesPage, workers: workersPage };
 const REFRESH_GAP = 2000; // a burst of events gives at most one fetch in this time
 
 let view = null; // {refresh} of the page shown
@@ -37,10 +41,12 @@ async function show() {
     // shown as typed
   }
   if (page === 'run' && runID) view = runPage(runID);
-  else if (page === 'queues') view = queuesPage();
-  else view = runsPage(params, page === 'dead' && 'action');
+  else if (Object.hasOwn(PAGES, page)) view = PAGES[page]();
+  else if (['runs', 'run', 'dead'].includes(page)) view = runsPage(params, page === 'dead' && 'action');
+  else view = overviewPage();
+  const section = Object.hasOwn(PAGES, page) ? '#/' + page : ['runs', 'run', 'dead'].includes(page) ? '#/runs' : '#/';
   for (const a of $('nav').querySelectorAll('a')) {
-    if (a.hash === (page === 'queues' ? '#/queues' : '#/runs')) a.setAttribute('aria-current', 'page');
+    if (a.hash === section) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
   }
   main.querySelector('h1').focus();
