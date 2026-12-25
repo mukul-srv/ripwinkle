@@ -117,6 +117,19 @@ await working;
 
 [`examples/agent`](examples/agent) is an AI agent in which every model and tool call is a step, with a token budget and a human approval before a refund. It uses a scripted fake model unless you give it an API key.
 
+## Client methods
+
+| Go | TypeScript | Does |
+|---|---|---|
+| `Start`, `Get`, `Result` | `start`, `get`, `result`, `history` | Start a run, read it, wait for its output |
+| `Signal`, `Cancel` | `signal`, `cancel` | Send a signal; stop a run and compensate |
+| `Retry`, `Fork`, `Dismiss` | `retry`, `fork`, `dismiss` | Run a dead or blocked run again; start a new run from a step; set a dead run aside |
+| `List` | `list` | One page of runs, with filters and a summary view |
+| `SetSchedule`, `DeleteSchedule` | `setSchedule`, `deleteSchedule` | Cron schedules; without `paused`, a schedule stays paused or active |
+| `SetQueue` | `setQueue` | Replace the limits of a queue, or pause it |
+
+In TypeScript, `retry`, `fork`, `dismiss` and `list` return a whole number above 2^53 as `JSON.rawJSON`, so it can be sent back unchanged. `get`, `result`, `history` and workflow code round it.
+
 ## Effect modes
 
 A step's *result* is recorded once. Its *side effect* happens before that record is committed, so a crash can leave the engine not knowing whether it happened. Each step says how to deal with that.

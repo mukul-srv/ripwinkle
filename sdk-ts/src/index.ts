@@ -1,5 +1,5 @@
 export { Client } from "./client.ts";
-export type { History, Run, StartOptions, StoredEvent } from "./client.ts";
+export type { History, ListOptions, QueueConfig, Run, Schedule, StartOptions, StoredEvent } from "./client.ts";
 export { call } from "./context.ts";
 export type {
   Call, Child, ChildOptions, Context, HttpOptions, HttpRequest, HttpResponse, HttpUndo, Retry, StepInfo, StepOptions, Workflow,
