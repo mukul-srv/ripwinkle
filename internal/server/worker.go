@@ -117,7 +117,7 @@ func (s *Server) appendEvents(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	events := []store.NewEvent{}
+	events, call := []store.NewEvent{}, false
 	for _, e := range body.Events {
 		seq := 0
 		if e.Seq != nil {
@@ -126,6 +126,7 @@ func (s *Server) appendEvents(r *http.Request) (int, any, error) {
 			// a missing seq must not mean position 0
 			return 0, nil, fmt.Errorf("%w: seq is required", store.ErrInvalid)
 		}
+		call = call || e.Type == "http_requested"
 		events = append(events, store.NewEvent{Seq: seq, Type: e.Type, Name: e.Name, Data: e.Data, FP: e.FP})
 	}
 	id := r.PathValue("id")
@@ -133,7 +134,7 @@ func (s *Server) appendEvents(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	s.bus.Publish(wake.Message{RunID: id}) // a cascade from unwind_started is found by the next poll
+	s.bus.Publish(wake.Message{RunID: id, Call: call}) // a cascade from unwind_started is found by the next poll
 	return http.StatusOK, map[string]any{"events": stored}, nil
 }
 

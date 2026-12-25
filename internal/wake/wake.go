@@ -21,6 +21,7 @@ type Message struct {
 	Queue  string `json:"queue,omitempty"`
 	RunID  string `json:"run_id,omitempty"`
 	Status string `json:"status,omitempty"`
+	Call   bool   `json:"call,omitempty"` // the run asked for an HTTP call
 }
 
 type envelope struct {

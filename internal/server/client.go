@@ -274,6 +274,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request) {
 		case <-ping.C:
 			line = ": ping\n\n"
 		case m := <-messages:
+			m.Call = false // for gateways
 			data, _ := json.Marshal(m)
 			line = "event: run\ndata: " + string(data) + "\n\n"
 		}
