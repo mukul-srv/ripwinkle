@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -135,6 +136,17 @@ func startUnwind(ctx context.Context, tx pgx.Tx, r *Run) (*Event, error) {
 			return nil, err
 		}
 		return evs[0], nil
+	}
+	busy, err := inFlight(ctx, tx, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	if busy {
+		return nil, fmt.Errorf("%w: an HTTP call is in flight; suspend until it ends", ErrInvalidState)
+	}
+	// the others are never sent
+	if _, err := tx.Exec(ctx, `DELETE FROM http_calls WHERE run_id = $1`, r.ID); err != nil {
+		return nil, err
 	}
 	evs, err := liveEvents(ctx, tx, r.ID, nil)
 	if err != nil {

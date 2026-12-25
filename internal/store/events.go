@@ -27,13 +27,13 @@ const eventCols = `id, run_id, epoch, seq, type, name, data, coalesce(fp, '') AS
 
 func terminal(typ string) bool {
 	switch typ {
-	case "step_completed", "step_failed", "sleep_done", "signal_received", "signal_timeout", "child_done", "marker":
+	case "step_completed", "step_failed", "sleep_done", "signal_received", "signal_timeout", "child_done", "marker", "http_done":
 		return true
 	}
 	return false
 }
 
-// kind is step, sleep, signal, child or marker.
+// kind is step, sleep, signal, child, marker or http.
 func kind(typ string) string {
 	k, _, _ := strings.Cut(typ, "_")
 	return k

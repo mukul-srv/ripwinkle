@@ -171,6 +171,11 @@ func end(ctx context.Context, tx pgx.Tx, r *Run, status string, output, errData 
 	if _, err := addEvent(ctx, tx, r, nil, "run_finished", "", "", map[string]string{"status": status}); err != nil {
 		return err
 	}
+	if status == StatusCancelled { // a dead run keeps its calls for a retry
+		if _, err := tx.Exec(ctx, `DELETE FROM http_calls WHERE run_id = $1 AND state <> 'sending'`, r.ID); err != nil {
+			return err
+		}
+	}
 	if status == StatusDead || status == StatusCancelled {
 		if err := cascade(ctx, tx, r.ID); err != nil {
 			return err
@@ -229,10 +234,16 @@ func childDone(ctx context.Context, tx pgx.Tx, child *Run) error {
 		childData{child.ID, child.Status, child.Output, child.Error, byParent}); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE runs SET
+	return wakeRun(ctx, tx, parent.ID)
+}
+
+// wakeRun makes a waiting run claimable, and keeps a running one from
+// suspending before it has seen what is new.
+func wakeRun(ctx context.Context, tx pgx.Tx, id string) error {
+	_, err := tx.Exec(ctx, `UPDATE runs SET
 		run_at = CASE WHEN status = 'waiting' THEN least(run_at, clock_timestamp()) ELSE run_at END,
 		wake_pending = wake_pending OR status = 'running'
-		WHERE id = $1`, parent.ID)
+		WHERE id = $1`, id)
 	return err
 }
 
@@ -360,6 +371,15 @@ func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from *int) error 
 		WHERE run_id = $1 AND (consumed_seq >= $2 OR consumed_seq = ANY($3))`, r.ID, from, seqs); err != nil {
 		return err
 	}
+	var busy bool
+	if err := tx.QueryRow(ctx, `WITH gone AS (DELETE FROM http_calls
+		WHERE run_id = $1 AND (seq >= $2 OR seq = ANY($3)) RETURNING state)
+		SELECT coalesce(bool_or(state = 'sending'), false) FROM gone`, r.ID, from, seqs).Scan(&busy); err != nil {
+		return err
+	}
+	if busy {
+		return fmt.Errorf("%w: an HTTP call is still in flight", ErrInvalidState)
+	}
 	evs, err := liveEvents(ctx, tx, r.ID, nil)
 	if err != nil {
 		return err
@@ -442,7 +462,7 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 			return err
 		}
 		for _, e := range evs {
-			if !copied[*e.Seq] || !terminal(e.Type) && !(e.Type == "step_intent" && undo[*e.Seq]) {
+			if !copied[*e.Seq] || !terminal(e.Type) && !((e.Type == "step_intent" || e.Type == "http_requested") && undo[*e.Seq]) {
 				continue
 			}
 			var data any

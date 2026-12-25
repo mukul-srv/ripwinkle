@@ -80,6 +80,29 @@ CREATE INDEX events_run ON events (run_id, id);
 CREATE INDEX events_seq ON events (run_id, seq);
 CREATE INDEX events_marks ON events (run_id, id) WHERE type IN ('reset','unwind_started');
 
+-- HTTP calls without a result yet; the gateway makes them. They are deleted when
+-- http_done is written.
+CREATE TABLE http_calls (
+    id           text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    run_id       text NOT NULL REFERENCES runs (id) ON DELETE CASCADE,
+    seq          int NOT NULL,
+    event_id     bigint NOT NULL, -- http_requested, which holds the request
+    state        text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','claimed','sending','unknown')),
+    mode         text NOT NULL,
+    epoch        bigint NOT NULL DEFAULT 0,
+    attempt      int NOT NULL DEFAULT 0,
+    max_attempts int NOT NULL,
+    timeout_ms   bigint NOT NULL,
+    -- an earlier attempt may have happened
+    unsure       boolean NOT NULL DEFAULT false,
+    run_at       timestamptz NOT NULL,
+    lease_until  timestamptz,
+    gateway_id   text,
+    UNIQUE (run_id, seq)
+);
+CREATE INDEX http_calls_due ON http_calls (run_at) WHERE state = 'pending';
+CREATE INDEX http_calls_lease ON http_calls (lease_until) WHERE state IN ('claimed','sending');
+
 CREATE TABLE queues (
     name                text PRIMARY KEY,
     max_running         int CHECK (max_running > 0),
@@ -125,9 +148,9 @@ CREATE TABLE workers (
 );
 
 CREATE TABLE reaper (
-    one          boolean PRIMARY KEY DEFAULT true CHECK (one),
+    name         text PRIMARY KEY, -- runs: the servers; calls: the gateways
     last_reap_at timestamptz,
     -- nothing is reaped before this, after a gap in the ticks
     quiet_until  timestamptz
 );
-INSERT INTO reaper DEFAULT VALUES;
+INSERT INTO reaper (name) VALUES ('runs'), ('calls');

@@ -49,7 +49,9 @@ func (t Task) UndoKey(seq int) string { return t.StepKey(seq) + ":undo" }
 
 const claimable = `queue = $1 AND status IN ('queued','waiting') AND workflow = ANY($2)
 	AND run_at <= clock_timestamp() AND (deadline_at IS NULL OR deadline_at > clock_timestamp()
-		OR cancel_reason IS NOT NULL OR unwind_at IS NOT NULL)`
+		OR cancel_reason IS NOT NULL OR unwind_at IS NOT NULL)
+	AND NOT (cancel_reason IS NOT NULL AND unwind_at IS NULL -- the unwind waits for calls on the wire
+		AND EXISTS (SELECT 1 FROM http_calls c WHERE c.run_id = runs.id AND c.state = 'sending'))`
 
 // Claim leases up to p.Max runs to a worker, raising each run's epoch.
 func (s *Store) Claim(ctx context.Context, p ClaimParams) (tasks []Task, err error) {
@@ -206,8 +208,15 @@ func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string, b
 		return Task{}, err
 	}
 	if r.CancelReason != nil && r.UnwindAt == nil {
-		if _, err := startUnwind(ctx, tx, r); err != nil {
+		// a call sent since claimable was read: the worker suspends again
+		busy, err := inFlight(ctx, tx, r.ID)
+		if err != nil {
 			return Task{}, err
+		}
+		if !busy {
+			if _, err := startUnwind(ctx, tx, r); err != nil {
+				return Task{}, err
+			}
 		}
 	}
 	if err := resolveWaits(ctx, tx, r); err != nil {
@@ -433,6 +442,13 @@ func repeated(old []*Event, e NewEvent, data json.RawMessage, epoch int64) (*Eve
 			if i == len(old)-1 && o.Epoch == epoch && sameJSON(o.Data, data) {
 				return o, nil
 			}
+		case e.Type == "http_requested": // a check may ask for the call again
+			var a, b struct {
+				After int64 `json:"after"`
+			}
+			if json.Unmarshal(o.Data, &a) == nil && json.Unmarshal(data, &b) == nil && a == b {
+				return o, nil
+			}
 		default:
 			return o, nil
 		}
@@ -450,7 +466,7 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 		for _, e := range events {
 			switch e.Type {
 			case "step_completed", "step_failed", "step_attempt_failed", "step_intent", "sleep_started",
-				"signal_waiting", "marker":
+				"signal_waiting", "marker", "http_requested", "http_done":
 			case "unwind_started":
 				ev, err := startUnwind(ctx, tx, r)
 				if err != nil {
@@ -493,8 +509,18 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 				if full && len(old) == 0 && r.UnwindAt == nil {
 					return ErrHistoryFull
 				}
+				if kind(e.Type) == "http" {
+					if err := checkHTTP(e, raw, old); err != nil {
+						return err
+					}
+				}
 				if ev, err = addEvent(ctx, tx, r, &e.Seq, e.Type, e.Name, e.FP, data); err != nil {
 					return err
+				}
+				if kind(e.Type) == "http" {
+					if err := recordHTTP(ctx, tx, r, ev); err != nil {
+						return err
+					}
 				}
 			}
 			stored = append(stored, ev)
@@ -713,6 +739,13 @@ func mayContinue(ctx context.Context, tx pgx.Tx, r *Run) error {
 	if children {
 		return fmt.Errorf("%w: continue with unfinished children", ErrInvalidState)
 	}
+	var calls bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM http_calls WHERE run_id = $1)`, r.ID).Scan(&calls); err != nil {
+		return err
+	}
+	if calls {
+		return fmt.Errorf("%w: continue with an open HTTP call", ErrInvalidState)
+	}
 	evs, err := liveEvents(ctx, tx, r.ID, nil)
 	if err != nil {
 		return err
@@ -729,9 +762,10 @@ func compensated(evs []*Event) map[int]bool {
 	for _, e := range evs { // by position, then in write order
 		var d map[string]json.RawMessage
 		switch {
-		case e.Type == "step_intent" && json.Unmarshal(e.Data, &d) == nil && string(d["undo"]) == "true":
+		case (e.Type == "step_intent" || e.Type == "http_requested") && json.Unmarshal(e.Data, &d) == nil && string(d["undo"]) == "true":
 			undo[*e.Seq] = true
-		case e.Type == "step_failed":
+		case e.Type == "step_failed",
+			e.Type == "http_done" && json.Unmarshal(e.Data, &d) == nil && string(d["outcome"]) == `"`+NotSent+`"`:
 			delete(undo, *e.Seq)
 		}
 	}

@@ -4,6 +4,10 @@
 //
 //	queue row -> run rows (claim only, always SKIP LOCKED)
 //	ancestor run row -> descendant run row (everything else)
+//	run row -> its http_calls rows
+//
+// ClaimCalls locks http_calls rows only, with SKIP LOCKED, and never waits for a
+// run lock.
 //
 // Claim is the only holder of a queue lock and never waits for a run lock. A
 // transaction that may end a run, and so write to its parent, locks the parent
