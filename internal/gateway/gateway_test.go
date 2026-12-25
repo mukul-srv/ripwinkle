@@ -433,3 +433,19 @@ func TestSlowHostLeavesPlaces(t *testing.T) {
 		t.Fatalf("%d calls to the slow host, want %d", n, perHost)
 	}
 }
+
+func TestSecretWithControlCharacterIsFinal(t *testing.T) {
+	c, err := ParseConfig("a.test", "", "TOKEN=a.test", "")
+	must(t, err)
+	call := &store.Call{Request: []byte(`{"method":"GET","url":"https://a.test","headers":{"X":"{{secret:TOKEN}}"}}`)}
+	for _, bad := range []string{"a\nb", "a\x01", "a\x7f"} {
+		t.Setenv("STEPWELL_SECRET_TOKEN", bad)
+		if _, o := c.prepare(call); o == nil || o.Error.Code != codeInvalid || !o.Final {
+			t.Errorf("%q: got %+v, want a final %s", bad, o, codeInvalid)
+		}
+	}
+	t.Setenv("STEPWELL_SECRET_TOKEN", "a\tb é")
+	if _, o := c.prepare(call); o != nil {
+		t.Errorf("got %+v", o.Error)
+	}
+}

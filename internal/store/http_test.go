@@ -103,6 +103,8 @@ func TestCallRefusesBadRequests(t *testing.T) {
 		fmt.Sprintf(httpGet, `,"mod":"key"`), fmt.Sprintf(httpGet, `,"mode":"key"`), fmt.Sprintf(httpGet, `,"mode":"x"`),
 		fmt.Sprintf(httpGet, `,"key":"k"`), fmt.Sprintf(httpGet, `,"headers":{"Host":"evil"}`),
 		fmt.Sprintf(httpGet, `,"headers":{"A":"x\r\nB: y"}`), fmt.Sprintf(httpGet, `,"headers":{"A b":"x"}`),
+		fmt.Sprintf(httpGet, `,"headers":{"A":"x\u0001"}`), fmt.Sprintf(httpGet, `,"headers":{"A":"x\u007f"}`),
+		fmt.Sprintf(httpGet, `,"mode":"key","key":"a\nb"`), fmt.Sprintf(httpGet, `,"mode":"key","key":"a\u001f"`),
 		fmt.Sprintf(httpGet, `,"mode":"key","key":"k","key_header":"Content-Length"`),
 		fmt.Sprintf(httpGet, `,"timeout_ms":3600001`), fmt.Sprintf(httpGet, `,"timeout_ms":-1`),
 		fmt.Sprintf(httpGet, `,"max_response_bytes":1048577`), fmt.Sprintf(httpGet, `,"body":"a","body_base64":"YQ=="`),

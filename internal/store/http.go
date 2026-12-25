@@ -75,6 +75,12 @@ var (
 		"transfer-encoding": true, "upgrade": true}
 )
 
+// ValidHeaderValue reports whether the HTTP client will send v. It refuses the
+// rest only after the call is on record as begun.
+func ValidHeaderValue(v string) bool {
+	return !strings.ContainsFunc(v, func(r rune) bool { return r < ' ' && r != '\t' || r == 0x7f })
+}
+
 // ParseHTTPRequest checks the data of http_requested and fills in the defaults.
 func ParseHTTPRequest(data json.RawMessage) (q HTTPRequest, err error) {
 	invalid := func(what string) (HTTPRequest, error) {
@@ -114,10 +120,13 @@ func ParseHTTPRequest(data json.RawMessage) (q HTTPRequest, err error) {
 	default:
 		return invalid("mode")
 	}
+	if !ValidHeaderValue(q.Key) {
+		return invalid("key")
+	}
 	names := []string{q.KeyHeader}
 	for name, value := range q.Headers {
 		names = append(names, name)
-		if strings.ContainsAny(value, "\r\n\x00") {
+		if !ValidHeaderValue(value) {
 			return invalid("header " + name)
 		}
 	}

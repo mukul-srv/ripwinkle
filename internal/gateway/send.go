@@ -91,7 +91,7 @@ func (c Config) prepare(call *store.Call) (*request, *store.Outcome) {
 		if value, err = r.secrets.expand(value, nil); err != nil {
 			return refuse(err)
 		}
-		if strings.ContainsAny(value, "\r\n\x00") {
+		if !store.ValidHeaderValue(value) {
 			return fail(codeInvalid, "header "+name)
 		}
 		r.Header.Set(name, value)
