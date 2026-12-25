@@ -4,6 +4,14 @@
 //	stepwell gateway [-dsn url] [-redis url] [gateway flags]
 //	stepwell migrate [-dsn url]
 //	stepwell vet     [packages]
+//	stepwell bench   [-dsn url] [-runs n] [-steps n]
+//	stepwell chaos   [-dsn url] [-redis url] [-runs n] [-shards n] [-calm]
+//
+// bench measures throughput, and chaos runs thousands of runs while it kills
+// workers and servers and cuts Redis and Postgres, then checks that nothing was
+// lost or done twice. Both use schemas of their own, which they drop.
+// serve sends a trace of each run to OTEL_EXPORTER_OTLP_ENDPOINT if it is set,
+// and serves Prometheus metrics at /metrics.
 //
 // vet reports code in Go workflow functions that can give another result in a
 // replay. It needs the go command.
@@ -11,9 +19,6 @@
 // The gateway makes the HTTP calls of workflows. It runs inside serve if there
 // are allowed hosts, or alone. Its flags are -http-allow, -http-private,
 // -http-secrets and -spool.
-//
-// serve sends a trace of each run to OTEL_EXPORTER_OTLP_ENDPOINT if it is set,
-// and serves Prometheus metrics at /metrics.
 //
 // The flags default to STEPWELL_ADDR, STEPWELL_DSN, STEPWELL_REDIS,
 // STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE, STEPWELL_HTTP_SECRETS and
@@ -61,11 +66,20 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	if len(args) > 0 && args[0] == "vet" {
-		return check(ctx, args[1:])
+	if len(args) > 0 {
+		switch args[0] {
+		case "vet":
+			return check(ctx, args[1:])
+		case "bench":
+			return bench(ctx, args[1:])
+		case "chaos":
+			return chaos(ctx, args[1:])
+		case "chaos-worker": // a process that chaos starts and kills
+			return chaosWorker(ctx)
+		}
 	}
 	if len(args) == 0 || args[0] != "serve" && args[0] != "gateway" && args[0] != "migrate" {
-		return errors.New("usage: stepwell serve|gateway|migrate [flags], or stepwell vet [packages]")
+		return errors.New("usage: stepwell serve|gateway|migrate|bench|chaos [flags], or stepwell vet [packages]")
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	dsn := flags.String("dsn", "", "Postgres URL, or the URLs of all shards in a fixed order, "+
