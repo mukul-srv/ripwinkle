@@ -17,12 +17,13 @@ const (
 )
 
 type task struct {
-	Run     *store.Run     `json:"run"`
-	Epoch   int64          `json:"epoch"`
-	LeaseMS int64          `json:"lease_ms"`
-	Events  []*store.Event `json:"events"`
-	Resets  []int          `json:"resets"`
-	Next    string         `json:"next,omitempty"`
+	Run            *store.Run            `json:"run"`
+	Epoch          int64                 `json:"epoch"`
+	LeaseMS        int64                 `json:"lease_ms"`
+	Events         []*store.Event        `json:"events"`
+	Resets         []int                 `json:"resets"`
+	ResetPositions []store.ResetPosition `json:"reset_positions"`
+	Next           string                `json:"next,omitempty"`
 }
 
 func (s *Server) claim(r *http.Request) (int, any, error) {
@@ -64,7 +65,10 @@ func (s *Server) claim(r *http.Request) (int, any, error) {
 		if t.Resets == nil {
 			t.Resets = []int{}
 		}
-		tasks = append(tasks, task{t.Run, t.Epoch, t.Lease.Milliseconds(), t.Events, t.Resets, t.Next})
+		if t.ResetPositions == nil {
+			t.ResetPositions = []store.ResetPosition{}
+		}
+		tasks = append(tasks, task{t.Run, t.Epoch, t.Lease.Milliseconds(), t.Events, t.Resets, t.ResetPositions, t.Next})
 		s.bus.Publish(wake.Message{RunID: t.Run.ID, Status: t.Run.Status})
 	}
 	return http.StatusOK, map[string]any{"tasks": tasks}, nil

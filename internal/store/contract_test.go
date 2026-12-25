@@ -919,3 +919,34 @@ func TestRetryResumesCrashedUnwind(t *testing.T) {
 	must(t, retry(s, task.Run.ID))
 	equal(t, summary(claimOne(t, s).Events), "[0:step_completed unwind_started]")
 }
+
+// The worker must know which command had a reset position, or another one gets
+// its idempotency key.
+func TestClaimListsResetPositions(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	id := task.Run.ID
+	step := func(seq int, typ, fp string) {
+		t.Helper()
+		_, err := s.AppendEvents(ctx, id, task.Epoch, []NewEvent{{seq, typ, "s", js(`{}`), fp}})
+		must(t, err)
+	}
+	step(0, "step_completed", "a")
+	step(1, "step_failed", "b")
+	step(2, "step_completed", "c")
+	step(4, "step_failed", "d")
+	equal(t, len(task.ResetPositions), 0)
+	fail := func(seqs ...int) {
+		t.Helper()
+		_, err := s.Finish(ctx, id, task.Epoch, Result{Status: StatusDead, FailedSeqs: seqs, NextSeq: 5})
+		must(t, err)
+		must(t, retry(s, id))
+		task = claimOne(t, s)
+	}
+	fail(1, 4)
+	equal(t, fmt.Sprint(task.ResetPositions), "[{1 b} {4 d}]")
+	step(1, "step_failed", "b2") // live again, then reset again
+	fail(1)
+	equal(t, fmt.Sprint(task.ResetPositions), "[{1 b2} {4 d}]")
+}

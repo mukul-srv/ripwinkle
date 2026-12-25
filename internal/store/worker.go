@@ -25,6 +25,15 @@ type Task struct {
 	Events []*Event // live history, or its first page
 	Next   string   // cursor for History if Events is not all of it
 	Resets []int    // from_seq of every reset that has one; see Generation
+	// positions that had events and have no live one
+	ResetPositions []ResetPosition
+}
+
+// ResetPosition says which command had a position that a retry reset. No other
+// command may get it, or it would inherit the idempotency key.
+type ResetPosition struct {
+	Seq int    `db:"seq" json:"seq"`
+	FP  string `db:"fp" json:"fp"`
 }
 
 // Generation is the generation of a position, part of its idempotency key.
@@ -232,11 +241,26 @@ func (s *Store) start(ctx context.Context, tx pgx.Tx, r *Run, workerID string, b
 		*budget -= len(e.Name) + len(e.FP) + len(e.Data)
 	}
 	rows, err := tx.Query(ctx, `SELECT (data->>'from_seq')::int FROM events
-		WHERE run_id = $1 AND type = 'reset' AND data->>'from_seq' IS NOT NULL ORDER BY id`, r.ID)
+		WHERE run_id = $1 AND type = 'reset' ORDER BY id`, r.ID)
 	if err != nil {
 		return Task{}, err
 	}
-	task.Resets, err = pgx.CollectRows(rows, pgx.RowTo[int])
+	resets, err := pgx.CollectRows(rows, pgx.RowTo[*int])
+	if err != nil || len(resets) == 0 {
+		return task, err
+	}
+	for _, from := range resets {
+		if from != nil {
+			task.Resets = append(task.Resets, *from)
+		}
+	}
+	found, err := collect[ResetPosition](ctx, tx, `WITH kept AS (SELECT DISTINCT seq FROM events e
+			WHERE run_id = $1 AND seq IS NOT NULL AND `+live+`)
+		SELECT DISTINCT ON (seq) seq, coalesce(fp, '') AS fp FROM events
+		WHERE run_id = $1 AND seq IS NOT NULL AND seq NOT IN (SELECT seq FROM kept) ORDER BY seq, id DESC`, r.ID)
+	for _, p := range found {
+		task.ResetPositions = append(task.ResetPositions, *p)
+	}
 	return task, err
 }
 
