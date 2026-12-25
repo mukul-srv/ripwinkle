@@ -5,14 +5,16 @@
 //	stepwell migrate [-dsn url]
 //
 // The gateway makes the HTTP calls of workflows. It runs inside serve if there
-// are allowed hosts, or alone. Its flags are -http-allow, -http-private and
-// -spool.
+// are allowed hosts, or alone. Its flags are -http-allow, -http-private,
+// -http-secrets and -spool.
 //
 // The flags default to STEPWELL_ADDR, STEPWELL_DSN, STEPWELL_REDIS,
-// STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE and STEPWELL_SPOOL. Tokens come
+// STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE, STEPWELL_HTTP_SECRETS and
+// STEPWELL_SPOOL. Tokens come
 // from the environment only: STEPWELL_ADMIN_TOKEN, STEPWELL_WORKER_TOKEN and
 // STEPWELL_READ_TOKEN. So do the secrets of HTTP calls: {{secret:NAME}} is the
-// value of STEPWELL_SECRET_NAME.
+// value of STEPWELL_SECRET_NAME, sent only to the hosts that -http-secrets
+// binds NAME to.
 package main
 
 import (
@@ -55,7 +57,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	dsn := flags.String("dsn", "", "Postgres URL (STEPWELL_DSN)")
-	var addr, redis, allow, private, spool string
+	var addr, redis, allow, private, secrets, spool string
 	if args[0] == "serve" {
 		flags.StringVar(&addr, "addr", "", "listen address (STEPWELL_ADDR, default 127.0.0.1:7233)")
 	}
@@ -65,6 +67,8 @@ func run(ctx context.Context, args []string) error {
 			"comma-separated (STEPWELL_HTTP_ALLOW)")
 		flags.StringVar(&private, "http-private", "", "CIDRs of non-public addresses that HTTP calls may reach, "+
 			"comma-separated (STEPWELL_HTTP_PRIVATE)")
+		flags.StringVar(&secrets, "http-secrets", "", "NAME=host pairs that bind each secret to the hosts "+
+			"that may get it, comma-separated (STEPWELL_HTTP_SECRETS)")
 		flags.StringVar(&spool, "spool", "", "directory for HTTP results while Postgres is down; keep it across "+
 			"restarts (STEPWELL_SPOOL, default stepwell-spool)")
 	}
@@ -78,6 +82,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	calls, err := gateway.ParseConfig(cmp.Or(allow, os.Getenv("STEPWELL_HTTP_ALLOW")),
 		cmp.Or(private, os.Getenv("STEPWELL_HTTP_PRIVATE")),
+		cmp.Or(secrets, os.Getenv("STEPWELL_HTTP_SECRETS")),
 		cmp.Or(spool, os.Getenv("STEPWELL_SPOOL"), "stepwell-spool"))
 	if err != nil {
 		return err

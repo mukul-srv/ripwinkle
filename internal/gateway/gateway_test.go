@@ -37,7 +37,7 @@ func must(t testing.TB, err error) {
 
 func parse(t testing.TB, allow, private string) Config {
 	t.Helper()
-	c, err := ParseConfig(allow, private, t.TempDir())
+	c, err := ParseConfig(allow, private, "", t.TempDir())
 	must(t, err)
 	return c
 }
@@ -57,7 +57,7 @@ func TestAllowlist(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"*", "*.", "https://a.b", "a.*.b", ":80"} {
-		if _, err := ParseConfig(bad, "", ""); err == nil {
+		if _, err := ParseConfig(bad, "", "", ""); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
@@ -127,6 +127,9 @@ func newBench(t *testing.T, target *httptest.Server) *bench {
 	must(t, store.Migrate(ctx, pool))
 	b := &bench{t: t, store: store.New(pool), pool: pool}
 	b.config = parse(t, strings.SplitN(target.URL, "://", 2)[1], "127.0.0.0/8")
+	for _, name := range []string{"TOKEN", "NONE"} {
+		b.config.Secrets[name] = []string{strings.SplitN(target.URL, "://", 2)[1]}
+	}
 	_, _, err = b.store.CreateRun(ctx, store.NewRun{Workflow: "wf"})
 	must(t, err)
 	tasks, err := b.store.Claim(ctx, store.ClaimParams{WorkerID: "w", Workflows: []string{"wf"}, Max: 1})
@@ -371,5 +374,62 @@ func TestLateWriteIsRefused(t *testing.T) {
 	c.state.Store(closed)
 	if _, err := c.Write([]byte("x")); !errors.Is(err, net.ErrClosed) {
 		t.Fatal(err)
+	}
+}
+
+func TestSecretsAreBoundToHosts(t *testing.T) {
+	t.Setenv("STEPWELL_SECRET_TOKEN", "hunter2")
+	t.Setenv("STEPWELL_SECRET_OTHER", "hunter3")
+	c, err := ParseConfig("a.test,b.test", "", "TOKEN=a.test,TOKEN=*.a.test", "")
+	must(t, err)
+	for request, want := range map[string]string{
+		`{"method":"GET","url":"https://a.test/?q={{secret:TOKEN}}"}`:                "",
+		`{"method":"GET","url":"https://b.test/?q={{secret:TOKEN}}"}`:                codeUnbound,
+		`{"method":"GET","url":"https://b.test","headers":{"X":"{{secret:TOKEN}}"}}`: codeUnbound,
+		`{"method":"POST","url":"https://b.test","body":"{{secret:TOKEN}}"}`:         codeUnbound,
+		`{"method":"POST","url":"https://a.test","body":"{{secret:OTHER}}"}`:         codeUnbound,
+	} {
+		_, o := c.prepare(&store.Call{Request: []byte(request)})
+		got := ""
+		if o != nil {
+			got = o.Error.Code
+		}
+		if got != want {
+			t.Errorf("%s: got %q, want %q", request, got, want)
+		}
+	}
+	for _, bad := range []string{"TOKEN", "=a.test", "TOKEN=", "TOKEN=*"} {
+		if _, err := ParseConfig("", "", bad, ""); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestSlowHostLeavesPlaces(t *testing.T) {
+	release := make(chan struct{})
+	var held atomic.Int32
+	slow := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		held.Add(1)
+		<-release
+	}))
+	defer slow.Close()
+	fast := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer fast.Close()
+	b := newBench(t, slow)
+	b.config.Allow = append(b.config.Allow, strings.TrimPrefix(fast.URL, "http://"))
+	for range perHost + 5 {
+		b.ask(obj{"method": "GET", "url": slow.URL})
+	}
+	last := b.ask(obj{"method": "GET", "url": fast.URL})
+	stop := b.run()
+	defer stop()
+	defer close(release)
+	b.want(b.wait(last), store.Answered, "")
+	for end := time.Now().Add(10 * time.Second); held.Load() < perHost && time.Now().Before(end); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(1500 * time.Millisecond) // past a tick of the gateway
+	if n := held.Load(); n != perHost {
+		t.Fatalf("%d calls to the slow host, want %d", n, perHost)
 	}
 }

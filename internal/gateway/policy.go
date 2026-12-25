@@ -15,21 +15,30 @@ import (
 
 // Config says what the gateway may reach.
 type Config struct {
-	Allow   []string       // host, *.host, host:port; without a port, 80 and 443
-	Private []netip.Prefix // non-public addresses that are allowed all the same
-	Spool   string         // directory for outcomes that Postgres does not have yet
+	Allow   []string            // host, *.host, host:port; without a port, 80 and 443
+	Secrets map[string][]string // by secret name, the hosts that may get it
+	Private []netip.Prefix      // non-public addresses that are allowed all the same
+	Spool   string              // directory for outcomes that Postgres does not have yet
 }
 
-// ParseConfig reads comma-separated lists of allowed hosts and private CIDRs.
-func ParseConfig(allow, private, spool string) (Config, error) {
-	c := Config{Spool: spool}
+// ParseConfig reads comma-separated lists of allowed hosts, private CIDRs and
+// NAME=host pairs that bind secrets to hosts.
+func ParseConfig(allow, private, secrets, spool string) (Config, error) {
+	c := Config{Spool: spool, Secrets: map[string][]string{}}
 	for _, a := range split(allow) {
-		p := strings.ToLower(a)
-		name := strings.TrimPrefix(p, "*.")
-		if strings.ContainsAny(name, "*/@{} ") || strings.Trim(name, ".") == "" || strings.HasPrefix(name, ":") {
-			return c, fmt.Errorf("allowed host %q: want host, *.host or host:port", a)
+		p, err := pattern(a)
+		if err != nil {
+			return c, fmt.Errorf("allowed host %w", err)
 		}
 		c.Allow = append(c.Allow, p)
+	}
+	for _, b := range split(secrets) {
+		name, host, ok := strings.Cut(b, "=")
+		p, err := pattern(host)
+		if !ok || name == "" || err != nil {
+			return c, fmt.Errorf("secret binding %q: want NAME=host, NAME=*.host or NAME=host:port", b)
+		}
+		c.Secrets[name] = append(c.Secrets[name], p)
 	}
 	for _, s := range split(private) {
 		p, err := netip.ParsePrefix(s)
@@ -39,6 +48,15 @@ func ParseConfig(allow, private, spool string) (Config, error) {
 		c.Private = append(c.Private, p.Masked())
 	}
 	return c, nil
+}
+
+func pattern(a string) (string, error) {
+	p := strings.ToLower(a)
+	name := strings.TrimPrefix(p, "*.")
+	if strings.ContainsAny(name, "*/@{} ") || strings.Trim(name, ".") == "" || strings.HasPrefix(name, ":") {
+		return "", fmt.Errorf("%q: want host, *.host or host:port", a)
+	}
+	return p, nil
 }
 
 func split(list string) []string {
@@ -52,9 +70,11 @@ func port(u *url.URL) string {
 	return cmp.Or(u.Port(), "80")
 }
 
-func (c Config) allowed(u *url.URL) bool {
+func (c Config) allowed(u *url.URL) bool { return matches(c.Allow, u) }
+
+func matches(patterns []string, u *url.URL) bool {
 	host, port := strings.ToLower(strings.TrimSuffix(u.Hostname(), ".")), port(u)
-	return slices.ContainsFunc(c.Allow, func(p string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool {
 		if h, want, err := net.SplitHostPort(p); err == nil {
 			if port != want {
 				return false
@@ -100,14 +120,24 @@ var secretRE = regexp.MustCompile(`\{\{secret:([^{}]*)\}\}`)
 
 // secrets replaces placeholders, and removes the values it used from what comes
 // back.
-type secrets struct{ used []string }
+type secrets struct {
+	bound func(name string) bool // whether the host of this call may get the secret
+	used  []string
+}
 
-var errSecret = errors.New("secret is not set")
+var (
+	errSecret  = errors.New("secret is not set")
+	errUnbound = errors.New("secret is not bound to this host")
+)
 
 func (s *secrets) expand(text string, escape func(string) string) (string, error) {
 	var err error
 	out := secretRE.ReplaceAllStringFunc(text, func(m string) string {
 		name := secretRE.FindStringSubmatch(m)[1]
+		if !s.bound(name) {
+			err = fmt.Errorf("%w: %s%s", errUnbound, secretPrefix, name)
+			return ""
+		}
 		v := os.Getenv(secretPrefix + name)
 		if name == "" || v == "" {
 			err = fmt.Errorf("%w: %s%s", errSecret, secretPrefix, name)

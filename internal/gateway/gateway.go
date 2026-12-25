@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,9 +24,10 @@ import (
 	"github.com/mukul-srv/stepwell/internal/wake"
 )
 
-// shortcut: one slow host can take all places, limit calls per host if that
-// happens.
-const parallel = 100
+const (
+	parallel = 100
+	perHost  = 10 // so that a slow host leaves places to the others
+)
 
 // Gateway is one gateway process or role.
 type Gateway struct {
@@ -87,13 +89,18 @@ func (g *Gateway) Run(ctx context.Context) {
 	freed := make(chan struct{}, 1)
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
+	var mu sync.Mutex
+	busy := map[string]int{} // calls under way, by host
 	for ctx.Err() == nil {
 		free := cap(places) - len(places)
 		var calls []*store.Call
 		if free > 0 {
 			var err error
 			c, cancel := context.WithTimeout(ctx, 10*time.Second)
-			calls, err = g.store.ClaimCalls(c, g.id, free)
+			mu.Lock()
+			now := maps.Clone(busy)
+			mu.Unlock()
+			calls, err = g.store.ClaimCalls(c, g.id, free, perHost, now)
 			cancel()
 			if err != nil && ctx.Err() == nil {
 				g.log.Warn("gateway: claim calls", "error", err)
@@ -101,8 +108,16 @@ func (g *Gateway) Run(ctx context.Context) {
 		}
 		for _, c := range calls {
 			places <- struct{}{}
+			mu.Lock()
+			busy[c.Host]++
+			mu.Unlock()
 			wg.Go(func() {
 				g.call(ctx, c)
+				mu.Lock()
+				if busy[c.Host]--; busy[c.Host] == 0 {
+					delete(busy, c.Host)
+				}
+				mu.Unlock()
 				<-places
 				select {
 				case freed <- struct{}{}:
@@ -120,7 +135,7 @@ func (g *Gateway) Run(ctx context.Context) {
 			case <-tick.C:
 				wait = false
 			case <-freed:
-				wait = free > 0 // only a full gateway has left calls behind
+				wait = false // a full gateway or host has left calls behind
 			case m := <-messages:
 				wait = !m.Call
 			}

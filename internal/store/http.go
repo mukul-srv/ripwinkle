@@ -201,7 +201,8 @@ type Call struct {
 	RunID   string          `db:"run_id"`
 	Seq     int             `db:"seq"`
 	Epoch   int64           `db:"epoch"`
-	Request json.RawMessage `db:"request"` // see ParseHTTPRequest
+	Request json.RawMessage `db:"request"`       // see ParseHTTPRequest
+	Host    string          `db:"host" json:"-"` // set by ClaimCalls
 }
 
 // callRow is a locked row of http_calls.
@@ -223,15 +224,27 @@ const callRowCols = `id, seq, state, epoch, mode, attempt, max_attempts, unsure`
 const sendable = `r.status IN ('queued','running','waiting') AND (r.unwind_at IS NOT NULL OR
 	r.cancel_reason IS NULL AND (r.deadline_at IS NULL OR r.deadline_at > clock_timestamp()))`
 
+// callHost is the host of a call's URL, without a default port.
+const callHost = `regexp_replace(lower(coalesce(substring(e.data->>'url' from '://(?:[^/?#@]*@)?([^/?#]*)'), '')),
+	'\.?(:(80|443)?)?$', '')`
+
 // ClaimCalls leases up to max due calls to a gateway, raising each call's epoch.
-func (s *Store) ClaimCalls(ctx context.Context, gatewayID string, max int) ([]*Call, error) {
-	return collect[Call](ctx, s.pool, `WITH due AS (SELECT c.id FROM http_calls c JOIN runs r ON r.id = c.run_id
-			WHERE c.state = 'pending' AND c.run_at <= clock_timestamp() AND `+sendable+`
-			ORDER BY c.run_at LIMIT $2 FOR UPDATE OF c SKIP LOCKED)
+// busy counts the gateway's calls under way by host; no host gets past perHost.
+func (s *Store) ClaimCalls(ctx context.Context, gatewayID string, max, perHost int, busy map[string]int) ([]*Call, error) {
+	// shortcut: every claim ranks all due calls, index the host if backlogs get large
+	return collect[Call](ctx, s.pool, `WITH ranked AS (SELECT c.id, c.run_at, `+callHost+` AS host,
+				row_number() OVER (PARTITION BY `+callHost+` ORDER BY c.run_at) AS n
+			FROM http_calls c JOIN runs r ON r.id = c.run_id JOIN events e ON e.id = c.event_id
+			WHERE c.state = 'pending' AND c.run_at <= clock_timestamp() AND `+sendable+`),
+		picked AS (SELECT id, host FROM ranked WHERE n + coalesce(($4::jsonb->>host)::int, 0) <= $5
+			ORDER BY run_at LIMIT $2),
+		due AS (SELECT c.id, p.host FROM http_calls c JOIN picked p ON p.id = c.id
+			WHERE c.state = 'pending' AND c.run_at <= clock_timestamp() FOR UPDATE OF c SKIP LOCKED)
 		UPDATE http_calls c SET state = 'claimed', epoch = c.epoch + 1, gateway_id = $1,
 			lease_until = clock_timestamp() + $3::bigint * interval '1 millisecond'
 		FROM due, events e WHERE c.id = due.id AND e.id = c.event_id
-		RETURNING c.id, c.run_id, c.seq, c.epoch, e.data AS request`, gatewayID, max, s.Lease.Milliseconds())
+		RETURNING c.id, c.run_id, c.seq, c.epoch, e.data AS request, due.host`,
+		gatewayID, max, s.Lease.Milliseconds(), busy, perHost)
 }
 
 // called runs fn under the lock of the run and then of the call, if the caller's
@@ -343,7 +356,7 @@ func (s *Store) ReapCalls(ctx context.Context) (runs []*Run, err error) {
 		return nil, err
 	}
 	const lapsed = `state IN ('claimed','sending') AND lease_until < clock_timestamp() AND ` + notQuiet
-	late, err := collect[Call](ctx, s.pool, `SELECT id, run_id, seq, epoch, NULL::json AS request FROM http_calls
+	late, err := collect[Call](ctx, s.pool, `SELECT id, run_id, seq, epoch, NULL::json AS request, '' AS host FROM http_calls
 		WHERE `+lapsed+` LIMIT 1000`, outageGap.Milliseconds(), "calls")
 	if err != nil {
 		return nil, err

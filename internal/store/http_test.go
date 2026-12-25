@@ -16,7 +16,7 @@ func request(t testing.TB, s *Store, task Task, seq int, extra string) *Event {
 func claimCall(t testing.TB, s *Store) *Call {
 	t.Helper()
 	sql(t, s, `UPDATE http_calls SET run_at = now() - interval '1 second'`) // skip the backoff
-	calls, err := s.ClaimCalls(ctx, "g", 10)
+	calls, err := s.ClaimCalls(ctx, "g", 10, 100, nil)
 	must(t, err)
 	if len(calls) != 1 {
 		t.Fatalf("claimed %d calls, want 1", len(calls))
@@ -27,7 +27,7 @@ func claimCall(t testing.TB, s *Store) *Call {
 func noCall(t testing.TB, s *Store) {
 	t.Helper()
 	sql(t, s, `UPDATE http_calls SET run_at = now() - interval '1 second'`)
-	calls, err := s.ClaimCalls(ctx, "g", 10)
+	calls, err := s.ClaimCalls(ctx, "g", 10, 100, nil)
 	must(t, err)
 	equal(t, len(calls), 0)
 }
@@ -237,7 +237,7 @@ func TestCancelAndCalls(t *testing.T) {
 	id := task.Run.ID
 	request(t, s, task, 0, `,"undo":true`)
 	request(t, s, task, 1, "")
-	calls, err := s.ClaimCalls(ctx, "g", 1)
+	calls, err := s.ClaimCalls(ctx, "g", 1, 100, nil)
 	must(t, err)
 	c := calls[0]
 	must(t, s.BeginCall(ctx, "g", c))
@@ -278,7 +278,7 @@ func TestRetryAndCalls(t *testing.T) {
 	id := task.Run.ID
 	request(t, s, task, 0, "")
 	request(t, s, task, 1, "")
-	calls, err := s.ClaimCalls(ctx, "g", 1)
+	calls, err := s.ClaimCalls(ctx, "g", 1, 100, nil)
 	must(t, err)
 	must(t, s.BeginCall(ctx, "g", calls[0]))
 	_, err = s.Finish(ctx, id, task.Epoch, Result{Status: StatusDead, Error: js(`{}`), FailedSeqs: []int{0}, NextSeq: 1})

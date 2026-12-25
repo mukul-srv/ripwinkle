@@ -23,6 +23,7 @@ import (
 const (
 	codeInvalid = "invalid_request"
 	codeSecret  = "secret_missing"
+	codeUnbound = "secret_not_allowed"
 	codeHost    = "host_not_allowed"
 	codeAddress = "address_refused"
 	codeNotSent = "not_sent"
@@ -62,16 +63,23 @@ func (c Config) prepare(call *store.Call) (*request, *store.Outcome) {
 	if !c.allowed(template) {
 		return fail(codeHost, "host is not on the allowlist: "+template.Host)
 	}
+	r.secrets.bound = func(name string) bool { return matches(c.Secrets[name], template) }
+	refuse := func(err error) (*request, *store.Outcome) {
+		if errors.Is(err, errUnbound) {
+			return fail(codeUnbound, err.Error())
+		}
+		return fail(codeSecret, err.Error())
+	}
 	address, err := r.secrets.expand(q.URL, func(v string) string {
 		return strings.ReplaceAll(url.QueryEscape(v), "+", "%20") // right in a path and in a query
 	})
 	if err != nil {
-		return fail(codeSecret, err.Error())
+		return refuse(err)
 	}
 	body := string(q.BodyBase64)
 	if q.BodyBase64 == nil {
 		if body, err = r.secrets.expand(q.Body, nil); err != nil {
-			return fail(codeSecret, err.Error())
+			return refuse(err)
 		}
 	}
 	r.Request, err = http.NewRequest(q.Method, address, strings.NewReader(body))
@@ -81,7 +89,7 @@ func (c Config) prepare(call *store.Call) (*request, *store.Outcome) {
 	r.Header.Set("User-Agent", "stepwell")
 	for name, value := range q.Headers {
 		if value, err = r.secrets.expand(value, nil); err != nil {
-			return fail(codeSecret, err.Error())
+			return refuse(err)
 		}
 		if strings.ContainsAny(value, "\r\n\x00") {
 			return fail(codeInvalid, "header "+name)
