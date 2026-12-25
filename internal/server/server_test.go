@@ -20,6 +20,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/mukul-srv/stepwell/internal/store"
+	"github.com/mukul-srv/stepwell/internal/telemetry"
 	"github.com/mukul-srv/stepwell/internal/wake"
 )
 
@@ -510,4 +511,53 @@ func TestAuth(t *testing.T) {
 	as("A").do(200, "PUT", "/v1/queues/q", obj{})
 	as("A").do(200, "POST", "/v1/worker/claim", claim)
 	as("").do(200, "GET", "/healthz", nil)
+}
+
+func TestAllowedHosts(t *testing.T) {
+	s := &Server{tokens: Tokens{Admin: "t"}, Hosts: []string{"localhost", " ::1"}}
+	h := s.Handler()
+	for host, want := range map[string]int{"localhost:7233": 200, "[::1]:7233": 200, "LOCALHOST": 200, "evil.example:7233": 403} {
+		r := httptest.NewRequest("GET", "/healthz", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("Host %s: %d, want %d", host, w.Code, want)
+		}
+	}
+}
+
+func TestTracesKeepTheirPlace(t *testing.T) {
+	st := newStore(t)
+	ctx := context.Background()
+	var answer, got atomic.Int64
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		got.Add(1)
+		w.WriteHeader(int(answer.Load()))
+	}))
+	defer collector.Close()
+	s := &Server{store: st, log: slog.New(slog.NewTextHandler(io.Discard, nil)), Traces: telemetry.NewExporter(collector.URL)}
+	pass := s.traces(st)
+	must(t, pass(ctx)) // notes where to start
+	// more than one batch of ended runs
+	for range store.EndedBatch + 1 {
+		run, _, err := st.CreateRun(ctx, store.NewRun{Workflow: "wf"})
+		must(t, err)
+		_, err = st.Cancel(ctx, run.ID, false)
+		must(t, err)
+		_, err = st.Claim(ctx, store.ClaimParams{WorkerID: "w", Workflows: []string{"wf"}, Max: 1})
+		must(t, err)
+	}
+	time.Sleep(2100 * time.Millisecond) // Ended holds back the newest
+
+	answer.Store(503)
+	if pass(ctx) == nil || got.Load() != 1 {
+		t.Fatalf("a failed export: %d requests", got.Load())
+	}
+	answer.Store(400) // dropped, and all batches in one pass
+	must(t, pass(ctx))
+	must(t, pass(ctx))
+	if n := got.Load(); n != store.EndedBatch+2 {
+		t.Fatalf("%d requests, want %d", n, store.EndedBatch+2)
+	}
 }

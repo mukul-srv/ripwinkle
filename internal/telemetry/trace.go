@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -152,6 +153,10 @@ func NewExporter(endpoint string) *Exporter {
 	return &Exporter{URL: strings.TrimRight(endpoint, "/") + "/v1/traces", HTTP: http.Client{Timeout: 10 * time.Second}}
 }
 
+// ErrRejected means that the collector will not take these spans, however often
+// they are sent.
+var ErrRejected = errors.New("collector rejected the spans")
+
 // Export sends the spans in one request.
 func (x *Exporter) Export(ctx context.Context, spans []Span) error {
 	body, err := json.Marshal(map[string]any{"resourceSpans": []any{map[string]any{
@@ -171,6 +176,9 @@ func (x *Exporter) Export(ctx context.Context, spans []Span) error {
 		return err
 	}
 	res.Body.Close()
+	if res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != http.StatusTooManyRequests {
+		return fmt.Errorf("%w: %s", ErrRejected, res.Status)
+	}
 	if res.StatusCode >= 300 {
 		return fmt.Errorf("collector answered %s", res.Status)
 	}

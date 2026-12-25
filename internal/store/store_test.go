@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestMigrateIsSafeConcurrently(t *testing.T) {
@@ -515,4 +517,20 @@ func TestRetriedChildAfterReset(t *testing.T) {
 	k := claim(t, s, "kid", 1)[0]
 	must(t, finish(s, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil))
 	equal(t, history(t, s, id), "[0:child_started]")
+}
+
+func TestCountsUsesIndex(t *testing.T) {
+	s := newStore(t)
+	tx, err := s.pool.Begin(ctx)
+	must(t, err)
+	defer func() { _ = tx.Rollback(ctx) }()
+	_, err = tx.Exec(ctx, `SET LOCAL enable_seqscan = off`)
+	must(t, err)
+	rows, err := tx.Query(ctx, `EXPLAIN `+countsQuery)
+	must(t, err)
+	plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	must(t, err)
+	if !strings.Contains(strings.Join(plan, "\n"), "runs_counted") {
+		t.Fatalf("plan: %s", plan)
+	}
 }

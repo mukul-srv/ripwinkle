@@ -24,7 +24,8 @@
 // STEPWELL_HTTP_ALLOW, STEPWELL_HTTP_PRIVATE, STEPWELL_HTTP_SECRETS and
 // STEPWELL_SPOOL. Tokens come
 // from the environment only: STEPWELL_ADMIN_TOKEN, STEPWELL_WORKER_TOKEN and
-// STEPWELL_READ_TOKEN. So do the secrets of HTTP calls: {{secret:NAME}} is the
+// STEPWELL_READ_TOKEN. STEPWELL_HOSTS, if set, lists the only Host headers
+// that serve accepts. So do the secrets of HTTP calls: {{secret:NAME}} is the
 // value of STEPWELL_SECRET_NAME, sent only over https and to the hosts that
 // -http-secrets binds NAME to.
 package main
@@ -226,6 +227,9 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls ga
 		return err
 	}
 	api := server.New(st, bus, tokens, log)
+	if hosts := os.Getenv("STEPWELL_HOSTS"); hosts != "" {
+		api.Hosts = strings.Split(hosts, ",")
+	}
 	api.Traces = telemetry.NewExporter(os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
 	web := &http.Server{Handler: api.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: time.Minute, IdleTimeout: 2 * time.Minute}

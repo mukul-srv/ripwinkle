@@ -14,6 +14,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,7 +47,9 @@ const (
 // Server is one API server. Run must be running for long polls and timers.
 type Server struct {
 	// Traces gets the trace of each run that ends; nil: no tracing. Set it before Run.
-	Traces  *telemetry.Exporter
+	Traces *telemetry.Exporter
+	// Hosts, if set, are the only Host headers accepted, without their ports.
+	Hosts   []string
 	metrics telemetry.Metrics
 
 	store  *store.Store
@@ -99,7 +102,11 @@ func (s *Server) Handler() http.Handler {
 	route("PUT /v1/schedules/{name}", admin, s.setSchedule)
 	route("DELETE /v1/schedules/{name}", admin, s.deleteSchedule)
 	route("GET /v1/workers", read, s.listWorkers)
-	mux.Handle("GET /v1/stream", s.guard(read, s.stream))
+	mux.Handle("GET /v1/stream", s.guard(read, func(w http.ResponseWriter, r *http.Request) {
+		// counted as it starts: it stays open for long
+		s.metrics.Add(telemetry.Series("stepwell_requests_total", "route", "GET /v1/stream", "status", "200", "code", ""), 1)
+		s.stream(w, r)
+	}))
 
 	route("POST /v1/worker/claim", worker, s.claim)
 	route("POST /v1/worker/heartbeat", worker, s.heartbeat)
@@ -126,9 +133,33 @@ func (s *Server) Handler() http.Handler {
 		replyError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
 	if s.tokens == (Tokens{}) {
-		return loopbackOnly(mux)
+		return s.allowHosts(loopbackOnly(mux))
 	}
-	return mux
+	return s.allowHosts(mux)
+}
+
+// allowHosts rejects a request for a host that is not in Hosts, if that is set:
+// a web page that rebinds its DNS name to this machine sends its own name.
+func (s *Server) allowHosts(next http.Handler) http.Handler {
+	if len(s.Hosts) == 0 {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := hostname(r.Host)
+		if !slices.ContainsFunc(s.Hosts, func(h string) bool { return strings.EqualFold(hostname(strings.TrimSpace(h)), host) }) {
+			replyError(w, http.StatusForbidden, "forbidden", "this server does not accept this Host")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hostname drops the port and the brackets of a Host header.
+func hostname(hostport string) string {
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		return host
+	}
+	return strings.Trim(hostport, "[]")
 }
 
 // guard checks the protocol version and the token of an API request.
