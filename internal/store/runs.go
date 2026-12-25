@@ -283,13 +283,19 @@ func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) er
 		if r.Status != StatusDead && r.Status != StatusBlocked {
 			return fmt.Errorf("%w: retry a %s run", ErrInvalidState, r.Status)
 		}
-		// A blocked run keeps its unwind or pending cancel: nothing is redone,
-		// and the unwind has to finish.
-		if r.Status == StatusDead && r.UnwindAt != nil {
+		// A run that did not come to its own end keeps its unwind or pending
+		// cancel: nothing is redone, and the unwind has to finish.
+		stopped := r.Status == StatusBlocked
+		if !stopped { // only the last crash leaves run_crashed under the epoch of a dead run
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE run_id = $1 AND epoch = $2
+				AND type = 'run_crashed')`, id, r.Epoch).Scan(&stopped); err != nil {
+				return err
+			}
+		}
+		if !stopped && r.UnwindAt != nil {
 			return ErrCompensated
 		}
-		keep := r.Status == StatusBlocked &&
-			(r.UnwindAt != nil || (r.CancelReason != nil && *r.CancelReason == reasonCancel))
+		keep := stopped && (r.UnwindAt != nil || (r.CancelReason != nil && *r.CancelReason == reasonCancel))
 		if deadline == 0 && !keep {
 			var passed bool
 			if err := tx.QueryRow(ctx, `SELECT coalesce(deadline_at <= clock_timestamp(), false) FROM runs

@@ -763,3 +763,52 @@ func TestRetryResetsCascadedChildren(t *testing.T) {
 		must(t, finish(s, id, parent.Epoch, StatusSucceeded, nil, nil))
 	}
 }
+
+func TestRetryResumesCrashedUnwind(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	crash := func(k Task) {
+		t.Helper()
+		sql(t, s, `UPDATE runs SET max_crashes = 0 WHERE id = $1`, k.Run.ID)
+		expire(t, s, k.Run.ID)
+		_, err := s.ReapExpired(ctx)
+		must(t, err)
+		status(t, s, k.Run.ID, StatusDead)
+	}
+	for _, reason := range []string{"cancel", "deadline", "error"} {
+		t.Log(reason)
+		task := running(t, s)
+		id := task.Run.ID
+		for seq, name := range []string{"pay", "ship"} {
+			add(t, s, task, seq, "step_intent", name, `{"undo":true}`)
+			add(t, s, task, seq, "step_completed", name, `{}`)
+		}
+		startChild(t, s, task, 2, NewRun{})
+		switch reason {
+		case "cancel":
+			must(t, cancel(s, id))
+		case "deadline":
+			overdue(t, s, id)
+			reapDeadlines(t, s)
+		}
+		add(t, s, task, 0, "unwind_started", "", ``)
+		add(t, s, task, 3, "step_completed", "undo ship", `{}`)
+		want := history(t, s, id)
+		crash(task)
+		must(t, retry(s, id))
+		task = claimOne(t, s)
+		equal(t, summary(task.Events), want)
+		equal(t, *task.Run.UnwindAt, 3)
+		add(t, s, task, 4, "step_completed", "undo pay", `{}`)
+		must(t, finish(s, id, task.Epoch, StatusDead, nil, js(`{}`)))
+		wantErr(t, retry(s, id), ErrCompensated) // now it came to its end
+	}
+
+	// a cancel that was pending at the last crash is not lost
+	task := running(t, s)
+	add(t, s, task, 0, "step_completed", "a", `{}`)
+	must(t, cancel(s, task.Run.ID))
+	crash(task)
+	must(t, retry(s, task.Run.ID))
+	equal(t, summary(claimOne(t, s).Events), "[0:step_completed unwind_started]")
+}
