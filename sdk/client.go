@@ -5,7 +5,11 @@
 // Commands (Step, Sleep, WaitSignal and so on) that finished before return
 // their recorded result. Everything else in the function must therefore give
 // the same values each time: put clocks, randomness and I/O in steps, or use
-// Context.Now and Context.UUID. Deferred calls run at every wait too.
+// Context.Now and Context.UUID. Deferred calls run at every wait too. Before a
+// run ends, the function runs once more in memory, to check that it does.
+//
+// "stepwell vet" finds many mistakes in the source, Torture crashes a workflow
+// at every point in a test, and Replay checks new code against old runs.
 package stepwell
 
 import (

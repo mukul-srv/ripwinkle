@@ -156,7 +156,7 @@ func (w *world) sql(q string, args ...any) {
 
 // work runs a worker until the test ends or stop is called.
 func (w *world) work(client *Client, register func(*Worker)) (stop func()) {
-	worker := NewWorker(client, WorkerOptions{Logger: quiet})
+	worker := NewWorker(client, WorkerOptions{Logger: quiet, Development: true})
 	register(worker)
 	running, cancel := context.WithCancel(ctx)
 	done := make(chan error, 1)
@@ -419,7 +419,7 @@ func TestCancel(t *testing.T) {
 	if err := w.result(id, nil); !errors.Is(err, ErrCancelled) {
 		t.Errorf("error %v, events %v", err, w.events(id))
 	}
-	equal(t, "waiting run", w.log.all(), []string{"raised true", "undo true true"})
+	equal(t, "waiting run", w.log.all(), []string{"raised true", "undo true true", "raised true"}) // the last is the replay
 
 	id = w.start("running", "")
 	<-begun
@@ -427,7 +427,7 @@ func TestCancel(t *testing.T) {
 	if err := w.result(id, nil); !errors.Is(err, ErrCancelled) {
 		t.Errorf("error %v, events %v", err, w.events(id))
 	}
-	equal(t, "running run", w.log.all()[2:], []string{"undo false true"})
+	equal(t, "running run", w.log.all()[3:], []string{"undo false true"})
 }
 
 func TestModesAfterCrash(t *testing.T) {

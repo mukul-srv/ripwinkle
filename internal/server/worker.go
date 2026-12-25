@@ -205,13 +205,15 @@ func (s *Server) finish(r *http.Request) (int, any, error) {
 		FailedSeqs []int           `json:"failed_seqs"`
 		NextSeq    int             `json:"next_seq"`
 		Input      json.RawMessage `json:"input"`
+		Difference string          `json:"replay_difference"`
 	}](r)
 	if err != nil {
 		return 0, nil, err
 	}
 	id := r.PathValue("id")
 	next, err := s.store.Finish(r.Context(), id, body.Epoch, store.Result{Status: body.Status, Output: body.Output,
-		Error: body.Error, FailedSeqs: body.FailedSeqs, NextSeq: body.NextSeq, Input: body.Input})
+		Error: body.Error, FailedSeqs: body.FailedSeqs, NextSeq: body.NextSeq, Input: body.Input,
+		ReplayDifference: body.Difference})
 	if err != nil {
 		return 0, nil, err
 	}

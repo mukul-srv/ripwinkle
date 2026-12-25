@@ -31,6 +31,10 @@ type WorkerOptions struct {
 	// Run has ended, before their own contexts end too. Default 30 s.
 	ShutdownTimeout time.Duration
 	Logger          *slog.Logger
+	// Development blocks a run whose workflow function is not deterministic.
+	// Every run is replayed in memory before it ends, to find that out. Without
+	// Development a difference is logged and recorded with the run.
+	Development bool
 }
 
 // Worker executes runs of the workflows that are registered with it.
@@ -63,7 +67,11 @@ func NewWorker(client *Client, o WorkerOptions) *Worker {
 
 // Register adds a workflow. Call it before Run.
 func Register[I, O any](w *Worker, name string, fn func(*Context, I) (O, error)) {
-	w.flows[name] = func(c *Context, raw json.RawMessage) (any, error) {
+	w.flows[name] = adapt(fn)
+}
+
+func adapt[I, O any](fn func(*Context, I) (O, error)) workflow {
+	return func(c *Context, raw json.RawMessage) (any, error) {
 		in, err := decode[I](raw, nil)
 		if err != nil {
 			return nil, &Error{Code: "invalid_input", Message: err.Error()}
@@ -102,12 +110,13 @@ func (w *Worker) Run(ctx context.Context) error {
 				more = false
 			}
 		}
-		tasks, err := w.claim(ctx, free)
+		tasks, err := w.claim(ctx, free, claimWait)
 		for range free - len(tasks) {
 			<-slots
 		}
 		for _, t := range tasks {
 			c := newContext(w.client, w.o.Logger, t)
+			c.development = w.o.Development
 			w.mu.Lock()
 			w.held[t.Run.ID] = c
 			w.mu.Unlock()
@@ -151,12 +160,12 @@ func (w *Worker) stop(now bool) {
 	}
 }
 
-func (w *Worker) claim(ctx context.Context, free int) ([]task, error) {
+func (w *Worker) claim(ctx context.Context, free int, wait time.Duration) ([]task, error) {
 	var out struct {
 		Tasks []task `json:"tasks"`
 	}
 	err := w.client.do(ctx, claimWait+claimSlack, 1, "POST", "/v1/worker/claim", object{"worker_id": w.id, "queue": w.o.Queue,
-		"workflows": slices.Sorted(maps.Keys(w.flows)), "max": free, "wait_ms": claimWait.Milliseconds()}, &out)
+		"workflows": slices.Sorted(maps.Keys(w.flows)), "max": free, "wait_ms": wait.Milliseconds()}, &out)
 	return out.Tasks, err
 }
 

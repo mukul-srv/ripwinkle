@@ -1,9 +1,6 @@
 package stepwell
 
-import (
-	"encoding/json"
-	"time"
-)
+import "time"
 
 // ChildOptions of a child run. IdempotencyKey is not used: the position in the
 // parent identifies the child.
@@ -55,8 +52,7 @@ func StartChild[O any](c *Context, workflow string, input any, o ChildOptions) (
 	if err := c.check(err); err != nil {
 		return nil, err
 	}
-	data, _ := json.Marshal(object{"child_run_id": child.ID})
-	c.apply(event{Seq: &p.seq, Type: "child_started", Data: data})
+	c.apply(newEvent(p, "child_started", object{"child_run_id": child.ID}))
 	return &Child[O]{c, p}, nil
 }
 

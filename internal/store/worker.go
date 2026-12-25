@@ -656,6 +656,8 @@ type Result struct {
 	FailedSeqs []int
 	NextSeq    int
 	Input      json.RawMessage // of the successor, for continued
+	// how a replay by the worker differed from the run, if it did
+	ReplayDifference string
 }
 
 // Finish ends the run. For continued it returns the successor. A cancel or
@@ -680,6 +682,12 @@ func (s *Store) Finish(ctx context.Context, runID string, epoch int64, res Resul
 		}
 	}
 	err = s.leased(ctx, runID, epoch, true, func(tx pgx.Tx, r *Run) error {
+		if res.ReplayDifference != "" {
+			if _, err := addEvent(ctx, tx, r, nil, "replay_differed", "", "",
+				map[string]string{"difference": res.ReplayDifference}); err != nil {
+				return err
+			}
+		}
 		status := res.Status
 		switch status {
 		case StatusSucceeded, StatusContinued:

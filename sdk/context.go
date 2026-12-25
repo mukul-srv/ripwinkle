@@ -79,6 +79,10 @@ type Context struct {
 	task   task
 	begun  time.Time // when the claim arrived
 
+	development bool
+	flow        workflow
+	replay      *replay // set if this only repeats a history
+
 	ctx    context.Context // ends when the lease is lost
 	cancel context.CancelCauseFunc
 	lease  *time.Timer
@@ -89,11 +93,15 @@ type Context struct {
 	healed bool
 	ended  bool // the server has been told how this claim ends, or the lease is lost
 	inStep bool
+	issued []*position // by the commands, in the order of the calls
+	// refused: the function has seen an error that is not in the history
+	refused bool
 
 	writing sync.Mutex // orders appends
 
 	mu         sync.Mutex // guards the rest
 	pos        []*position
+	history    []event // all that has been applied
 	unwind     *unwind
 	buffer     []event // results that are safe to lose, see append
 	buffered   int     // bytes
@@ -152,6 +160,7 @@ func (c *Context) stop(now bool) {
 func (c *Context) execute(flow workflow) {
 	defer c.cancel(nil)
 	defer c.lease.Stop()
+	c.flow = flow
 	out, err := protect(c.log, func() (any, error) {
 		c.load()
 		return flow(c, c.task.Run.Input)
@@ -215,6 +224,7 @@ func (c *Context) load() {
 func (c *Context) apply(e event) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.history = append(c.history, e)
 	if e.Seq == nil {
 		if e.Type == "unwind_started" {
 			c.unwind = &unwind{}
@@ -317,6 +327,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 					"command", kind, "name", name, "position", seq)
 			}
 			p.used = true
+			c.issued = append(c.issued, p)
 			return p
 		default:
 			if first == nil {
@@ -343,6 +354,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 	} else {
 		c.pos[gap] = p
 	}
+	c.issued = append(c.issued, p)
 	return p
 }
 
@@ -473,6 +485,9 @@ func (c *Context) append(events ...event) error {
 
 // later records a result that is safe to lose, with the next append.
 func (c *Context) later(e event) error {
+	if c.replay != nil {
+		c.leave(c.pending())
+	}
 	c.apply(e)
 	c.mu.Lock()
 	c.buffer = append(c.buffer, e)
@@ -497,6 +512,7 @@ func (c *Context) check(err error) error {
 	}
 	var e *APIError
 	if !errors.As(err, &e) {
+		c.refused = true
 		return err
 	}
 	switch e.Code {
@@ -506,6 +522,7 @@ func (c *Context) check(err error) error {
 		c.log.Warn("run abandoned", "error", err)
 		c.exit()
 	}
+	c.refused = true
 	return &Error{Code: e.Code, Message: e.Message}
 }
 
@@ -524,6 +541,11 @@ func (c *Context) end(call string, body object) {
 }
 
 func (c *Context) block(message string) {
+	if c.replay != nil {
+		c.replay.broken = message
+		c.ended = true
+		runtime.Goexit()
+	}
 	c.log.Error("run blocked", "reason", message)
 	c.ended = true // a refusal must not come back here
 	if err := c.post("finish", object{"status": "blocked", "error": &Error{Code: "blocked", Message: message}}, nil); err != nil {
@@ -542,6 +564,9 @@ func (c *Context) suspend(wake *time.Time) {
 // checkpoint is called before anything new begins. It reports whether an unwind
 // has closed the function body.
 func (c *Context) checkpoint() (closed bool) {
+	if c.replay != nil {
+		c.leave(c.pending())
+	}
 	c.mu.Lock()
 	stopping, begin := c.stopping, c.cancelled && c.unwind == nil
 	c.mu.Unlock()
@@ -558,6 +583,9 @@ func (c *Context) checkpoint() (closed bool) {
 // startUnwind stores what this worker has seen and learns which commands raise
 // ErrCancelled, now and in every later replay.
 func (c *Context) startUnwind() {
+	if c.replay != nil {
+		c.leave("fails and undoes its steps")
+	}
 	seen := []int{}
 	for _, p := range c.pos {
 		if p != nil && p.done != nil && (p.done.Type == "child_done" || p.done.Type == "http_done") {
@@ -650,6 +678,7 @@ func (c *Context) finish(body object) {
 	if err := c.check(c.append()); err != nil {
 		c.log.Warn("results of read-only steps are lost", "error", err)
 	}
+	c.verify(body)
 	c.end("finish", body)
 }
 
@@ -664,8 +693,11 @@ func (c *Context) continueAs(input any, compensate bool) error {
 	if err := c.check(c.append()); err != nil {
 		return err
 	}
-	err = c.post("finish", object{"status": "continued", "input": raw}, nil)
+	body := object{"status": "continued", "input": raw}
+	c.verify(body)
+	err = c.post("finish", body, nil)
 	if apiCode(err) == "invalid_state" {
+		c.refused = true
 		return &Error{Code: "invalid_state", Message: "cannot continue as new: " + err.Error()}
 	}
 	return c.check(err)
