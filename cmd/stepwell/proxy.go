@@ -4,12 +4,15 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 )
 
 // cutProxy passes TCP connections on, until it is cut.
 type cutProxy struct {
 	listener net.Listener
 	to       string
+
+	answered atomic.Int64 // bytes that came back from to
 
 	mu    sync.Mutex
 	down  bool
@@ -60,7 +63,7 @@ func (p *cutProxy) pass(in net.Conn) {
 	defer p.drop(out)
 	done := make(chan struct{}, 2)
 	go func() { _, _ = io.Copy(out, in); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(in, out); done <- struct{}{} }()
+	go func() { _, _ = io.Copy(in, counted{out, &p.answered}); done <- struct{}{} }()
 	<-done
 }
 
@@ -90,4 +93,16 @@ func (p *cutProxy) heal() {
 func (p *cutProxy) close() {
 	p.listener.Close()
 	p.cut()
+}
+
+// counted counts the bytes read from r.
+type counted struct {
+	r io.Reader
+	n *atomic.Int64
+}
+
+func (c counted) Read(b []byte) (int, error) {
+	n, err := c.r.Read(b)
+	c.n.Add(int64(n))
+	return n, err
 }

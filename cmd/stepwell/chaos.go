@@ -307,6 +307,14 @@ func chaos(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if !*calm {
+		// the engine works without Redis, so nothing else would notice
+		c, err := net.DialTimeout("tcp", redisURL.Host, 5*time.Second)
+		if err != nil {
+			return fmt.Errorf("Redis is needed for the Redis faults: %w", err)
+		}
+		c.Close()
+	}
 	redis, err := newCutProxy(redisURL.Host)
 	if err != nil {
 		return err
@@ -431,6 +439,12 @@ func chaos(ctx context.Context, args []string) error {
 	total, err := l.verify(check, *runs)
 	if err != nil {
 		return err
+	}
+	if l.probes == 0 {
+		l.violation("I3: no write with an old epoch was tried")
+	}
+	if !*calm && redis.answered.Load() == 0 {
+		l.violation("no traffic went through Redis, so its faults tested nothing")
 	}
 	fmt.Printf("%d accepted, %d runs on %d shards, %d old-epoch writes refused, limited queue peaked at %d/%d and %d/%d per key, %s\n",
 		len(l.accepted), total, *shards, l.probes, l.peak, maxRunning, l.peakKey, maxPerKey, time.Since(began).Round(time.Second))
