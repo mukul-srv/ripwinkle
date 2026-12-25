@@ -50,6 +50,14 @@ func TestReadSide(t *testing.T) {
 		last["omitted"].([]any)[0] != "result" || sum[0].(obj)["omitted"] != nil {
 		t.Fatal(last)
 	}
+	signals := a.do(200, "GET", "/v1/runs/"+id+"/signals", nil)["signals"].([]any)
+	extra, read := signals[0].(obj), signals[1].(obj)
+	if len(signals) != 2 || extra["name"] != "extra" || extra["payload"] != big || extra["consumed_at"] != nil ||
+		read["consumed_at"] == nil || read["consumed_seq"] != 0.0 || read["created_at"] == nil {
+		t.Fatal(signals)
+	}
+	a.fails(404, "not_found", "GET", "/v1/runs/nope/signals", nil)
+
 	// the full event
 	full := a.do(200, "GET", fmt.Sprintf("%s?after=%.0f&limit=1", events, last["id"].(float64)-1), nil)
 	if full["events"].([]any)[0].(obj)["data"].(obj)["result"] != big {

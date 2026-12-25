@@ -608,6 +608,30 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 	return fork, nil
 }
 
+// SentSignal is a stored signal; ConsumedAt is nil while no run has read it.
+type SentSignal struct {
+	Name        string          `db:"name" json:"name"`
+	Payload     json.RawMessage `db:"payload" json:"payload"`
+	CreatedAt   time.Time       `db:"created_at" json:"created_at"`
+	ConsumedAt  *time.Time      `db:"consumed_at" json:"consumed_at,omitempty"`
+	ConsumedSeq *int            `db:"consumed_seq" json:"consumed_seq,omitempty"`
+}
+
+// Signals returns the signals of one run, oldest first. Those not consumed when a
+// run continues as new move to its successor.
+func (s *Store) Signals(ctx context.Context, runID string) ([]*SentSignal, error) {
+	s, err := s.home(runID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.GetRun(ctx, runID); err != nil {
+		return nil, err
+	}
+	// shortcut: unpaged, add a limit if a run collects more than a page can show
+	return collect[SentSignal](ctx, s.pool, `SELECT name, payload, created_at, consumed_at, consumed_seq
+		FROM signals WHERE run_id = $1 ORDER BY id`, runID)
+}
+
 // Signal stores a signal for the newest run of the chain and wakes it if it
 // waits for that name. A repeat with the same idempotency key does nothing.
 func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessage, key string) error {

@@ -245,6 +245,11 @@ func (s *Server) fork(r *http.Request) (int, any, error) {
 	return http.StatusCreated, run, nil
 }
 
+func (s *Server) signals(r *http.Request) (int, any, error) {
+	list, err := s.store.Signals(r.Context(), r.PathValue("id"))
+	return http.StatusOK, map[string]any{"signals": list}, err
+}
+
 func (s *Server) signal(r *http.Request) (int, any, error) {
 	body, err := decode[struct {
 		Name           string          `json:"name"`
