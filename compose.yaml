@@ -13,4 +13,20 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no"]
     ports: ["127.0.0.1:56379:6379"]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 2s, timeout: 3s, retries: 20 }
-volumes: { pg: {} }
+  # the server and its dashboard: docker compose --profile server up -d --build
+  server:
+    profiles: [server]
+    build: .
+    environment:
+      STEPWELL_DSN: postgres://stepwell:stepwell@postgres:5432/stepwell
+      STEPWELL_REDIS: redis://redis:6379
+      # a token for this machine only; set your own before the port is reachable by others
+      STEPWELL_ADMIN_TOKEN: ${STEPWELL_ADMIN_TOKEN:-stepwell-dev}
+      STEPWELL_HTTP_ALLOW: ${STEPWELL_HTTP_ALLOW:-}
+    ports: ["127.0.0.1:7233:7233"]
+    volumes: ["spool:/var/lib/stepwell"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    healthcheck: { test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7233/readyz"], interval: 2s, timeout: 3s, retries: 20 }
+volumes: { pg: {}, spool: {} }
