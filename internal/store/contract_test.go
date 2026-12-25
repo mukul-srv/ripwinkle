@@ -588,3 +588,23 @@ func TestMalformedEventDoesNotPoisonClaim(t *testing.T) {
 	equal(t, len(tasks), 2)
 	equal(t, summary(tasks[0].Events), "[0:sleep_started 0:sleep_done 1:signal_waiting]")
 }
+
+func TestFullHistoryStillUnwinds(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	id := task.Run.ID
+	add(t, s, task, 0, "step_intent", "pay", `{"undo":true}`)
+	add(t, s, task, 0, "step_completed", "pay", `{}`)
+	add(t, s, task, 1, "step_intent", "ship", `{"undo":true}`)
+	sql(t, s, `UPDATE runs SET history_len = $2 WHERE id = $1`, id, MaxHistory)
+	_, err := appendEv(s, task, 2, "step_intent", "mail", `{"undo":true}`)
+	wantErr(t, err, ErrHistoryFull)
+	add(t, s, task, 1, "step_attempt_failed", "ship", `{"attempt":1}`)
+	add(t, s, task, 1, "step_completed", "ship", `{}`)
+	add(t, s, task, 0, "unwind_started", "", ``)
+	add(t, s, task, 2, "step_attempt_failed", "undo ship", `{"attempt":1}`)
+	add(t, s, task, 2, "step_completed", "undo ship", `{}`)
+	add(t, s, task, 3, "step_completed", "undo pay", `{}`)
+	must(t, finish(s, id, task.Epoch, StatusDead, nil, nil))
+}

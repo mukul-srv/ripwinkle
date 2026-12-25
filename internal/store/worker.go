@@ -470,7 +470,9 @@ func (s *Store) AppendEvents(ctx context.Context, runID string, epoch int64, eve
 				if r.UnwindAt != nil && e.Seq < *r.UnwindAt {
 					return fmt.Errorf("%w: position %d is closed by the unwind", ErrInvalidState, e.Seq)
 				}
-				if r.HistoryLen >= MaxHistory {
+				// results of open positions and compensations always fit, or
+				// an effect could be neither recorded nor undone
+				if r.HistoryLen >= MaxHistory && len(old) == 0 && r.UnwindAt == nil {
 					return ErrHistoryFull
 				}
 				if ev, err = addEvent(ctx, tx, r, &e.Seq, e.Type, e.Name, e.FP, data); err != nil {
