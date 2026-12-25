@@ -4,7 +4,7 @@ CREATE TABLE runs (
     workflow         text NOT NULL,
     queue            text NOT NULL,
     status           text NOT NULL DEFAULT 'queued'
-        CHECK (status IN ('queued','running','waiting','succeeded','dead','cancelled','blocked')),
+        CHECK (status IN ('queued','running','waiting','succeeded','dead','cancelled','blocked','continued')),
     input            json NOT NULL,
     output           json,
     error            json,
@@ -17,7 +17,12 @@ CREATE TABLE runs (
     crashes          int NOT NULL DEFAULT 0,
     max_crashes      int NOT NULL,
     deadline_at      timestamptz,
-    cancel_requested boolean NOT NULL DEFAULT false,
+    cancel_reason    text CHECK (cancel_reason IN ('cancel','deadline')),
+    -- at_seq of unwind_started; set once
+    unwind_at        int,
+    -- positions a retry of a dead run resets, as reported by finish
+    failed_seqs      int[],
+    next_seq         int,
     -- set when a child result arrives while running, so that suspend does not sleep on it
     wake_pending     boolean NOT NULL DEFAULT false,
     history_len      int NOT NULL DEFAULT 0,
@@ -25,6 +30,12 @@ CREATE TABLE runs (
     concurrency_key  text,
     parent_id        text,
     parent_seq       int,
+    detached         boolean NOT NULL DEFAULT false,
+    -- the first run of a continue-as-new chain; null on that run itself
+    first_id         text,
+    -- the input the idempotency key was created with, once the key moved down a chain
+    key_input        json,
+    claimed_at       timestamptz,
     created_at       timestamptz NOT NULL DEFAULT now(),
     finished_at      timestamptz
 );
@@ -41,8 +52,13 @@ CREATE INDEX runs_claim ON runs (queue, sort_at, num) WHERE status IN ('queued',
 CREATE INDEX runs_running ON runs (queue, concurrency_key) WHERE status = 'running';
 CREATE INDEX runs_lease ON runs (lease_until) WHERE status = 'running';
 CREATE INDEX runs_deadline ON runs (deadline_at)
-    WHERE deadline_at IS NOT NULL AND status IN ('queued','waiting','running');
-CREATE UNIQUE INDEX runs_idempotency ON runs (workflow, idempotency_key) WHERE idempotency_key IS NOT NULL;
+    WHERE deadline_at IS NOT NULL AND status IN ('queued','waiting','running')
+    AND cancel_reason IS NULL AND unwind_at IS NULL;
+CREATE UNIQUE INDEX runs_idempotency ON runs (queue, workflow, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX runs_parent ON runs (parent_id) WHERE parent_id IS NOT NULL;
+CREATE INDEX runs_chain ON runs (first_id) WHERE first_id IS NOT NULL;
+CREATE INDEX runs_worker ON runs (worker_id) WHERE status = 'running';
+CREATE INDEX runs_prune ON runs (finished_at) WHERE status IN ('succeeded','cancelled','continued');
 
 CREATE TABLE events (
     id         bigserial PRIMARY KEY,
@@ -52,11 +68,12 @@ CREATE TABLE events (
     type       text NOT NULL,
     name       text NOT NULL DEFAULT '',
     data       json,
+    fp         text,
     created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX events_run ON events (run_id, id);
 CREATE INDEX events_seq ON events (run_id, seq);
-CREATE INDEX events_reset ON events (run_id, id) WHERE type = 'reset';
+CREATE INDEX events_marks ON events (run_id, id) WHERE type IN ('reset','unwind_started');
 
 CREATE TABLE queues (
     name                text PRIMARY KEY,
@@ -64,7 +81,10 @@ CREATE TABLE queues (
     max_running_per_key int CHECK (max_running_per_key > 0),
     max_depth           int CHECK (max_depth > 0),
     starts_per_second   double precision CHECK (starts_per_second > 0),
-    paused              boolean NOT NULL DEFAULT false
+    paused              boolean NOT NULL DEFAULT false,
+    -- start-rate token bucket
+    tokens              double precision,
+    tokens_at           timestamptz
 );
 
 CREATE TABLE signals (
@@ -74,7 +94,8 @@ CREATE TABLE signals (
     payload         json NOT NULL,
     idempotency_key text,
     created_at      timestamptz NOT NULL DEFAULT now(),
-    consumed_at     timestamptz
+    consumed_at     timestamptz,
+    consumed_seq    int
 );
 CREATE INDEX signals_pending ON signals (run_id, name, id) WHERE consumed_at IS NULL;
 CREATE UNIQUE INDEX signals_idempotency ON signals (run_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
@@ -97,3 +118,11 @@ CREATE TABLE workers (
     workflows    text[] NOT NULL,
     last_seen_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE reaper (
+    one          boolean PRIMARY KEY DEFAULT true CHECK (one),
+    last_reap_at timestamptz,
+    -- nothing is reaped before this, after a gap in the ticks
+    quiet_until  timestamptz
+);
+INSERT INTO reaper DEFAULT VALUES;

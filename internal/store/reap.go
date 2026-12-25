@@ -3,15 +3,15 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// reap applies fn to each run matching cond, one transaction per run (see the
+// sweep applies fn to each run matching cond, one transaction per run (see the
 // lock order). Runs locked by someone else are left for the next call.
-func (s *Store) reap(ctx context.Context, cond string, fn func(pgx.Tx, *Run) error) (n int, err error) {
-	rows, err := s.pool.Query(ctx, `SELECT id FROM runs WHERE `+cond+` LIMIT 1000`)
+func (s *Store) sweep(ctx context.Context, cond string, fn func(pgx.Tx, *Run) error, args ...any) (n int, err error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM runs WHERE `+cond+` LIMIT 1000`, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -19,18 +19,19 @@ func (s *Store) reap(ctx context.Context, cond string, fn func(pgx.Tx, *Run) err
 	if err != nil {
 		return 0, err
 	}
+	one := fmt.Sprintf(`SELECT %s FROM runs WHERE %s AND id = $%d FOR UPDATE SKIP LOCKED`, runCols, cond, len(args)+1)
 	for _, id := range ids {
 		hit := false
 		err := s.tx(ctx, func(tx pgx.Tx) error {
-			r, err := getRun(ctx, tx, id, "AND "+cond+" FOR UPDATE SKIP LOCKED")
-			if errors.Is(err, ErrNotFound) {
-				return nil
+			if err := lockParent(ctx, tx, id); err != nil {
+				return err
 			}
-			if err != nil {
+			runs, err := collect[Run](ctx, tx, one, append(args[:len(args):len(args)], id)...)
+			if err != nil || len(runs) == 0 {
 				return err
 			}
 			hit = true
-			return fn(tx, r)
+			return fn(tx, runs[0])
 		})
 		if err != nil {
 			return n, err
@@ -42,30 +43,54 @@ func (s *Store) reap(ctx context.Context, cond string, fn func(pgx.Tx, *Run) err
 	return n, nil
 }
 
-// ReapExpired takes runs back from workers whose lease ran out.
+// tick records a reaper pass and reports whether to reap nothing: after a gap
+// in the passes (an outage) workers get one lease to renew theirs.
+func (s *Store) tick(ctx context.Context) (quiet bool, err error) {
+	err = s.pool.QueryRow(ctx, `UPDATE reaper SET last_reap_at = clock_timestamp(),
+		quiet_until = CASE WHEN last_reap_at < clock_timestamp() - $1::bigint * interval '1 millisecond'
+			THEN clock_timestamp() + $2::bigint * interval '1 millisecond' ELSE quiet_until END
+		RETURNING coalesce(quiet_until > clock_timestamp(), false)`,
+		outageGap.Milliseconds(), s.Lease.Milliseconds()).Scan(&quiet)
+	return quiet, err
+}
+
+// ReapExpired takes runs back from workers whose lease ran out. Call it more
+// often than every 10 s, or it takes the pause for an outage.
 func (s *Store) ReapExpired(ctx context.Context) (int, error) {
-	return s.reap(ctx, `status = 'running' AND lease_until < now()`, func(tx pgx.Tx, r *Run) error {
-		if r.CancelRequested {
-			return end(ctx, tx, r, StatusCancelled, nil, nil)
-		}
-		if _, err := tx.Exec(ctx, `UPDATE runs SET status = 'queued', crashes = crashes + 1, lease_until = NULL
-			WHERE id = $1`, r.ID); err != nil {
+	if quiet, err := s.tick(ctx); err != nil || quiet {
+		return 0, err
+	}
+	return s.sweep(ctx, `status = 'running' AND lease_until < clock_timestamp()`, func(tx pgx.Tx, r *Run) error {
+		if _, err := tx.Exec(ctx, `UPDATE runs SET crashes = crashes + 1 WHERE id = $1`, r.ID); err != nil {
 			return err
 		}
-		if _, err := addEvent(ctx, tx, r, nil, "run_crashed", "", map[string]int{"crashes": r.Crashes + 1}); err != nil {
+		if _, err := addEvent(ctx, tx, r, nil, "run_crashed", "", "", map[string]int{"crashes": r.Crashes + 1}); err != nil {
 			return err
 		}
 		if r.Crashes+1 > r.MaxCrashes {
 			return end(ctx, tx, r, StatusDead, nil, json.RawMessage(`{"code":"max_crashes"}`))
 		}
-		return nil
+		return requeue(ctx, tx, r)
 	})
 }
 
-// ReapDeadlines ends queued, waiting and running runs past their deadline.
+// ReapDeadlines starts the deadline of queued, waiting and running runs that
+// are past it: those without history end dead, the others unwind.
 func (s *Store) ReapDeadlines(ctx context.Context) (int, error) {
-	return s.reap(ctx, `status IN ('queued','waiting','running') AND deadline_at <= now()`,
-		func(tx pgx.Tx, r *Run) error {
-			return end(ctx, tx, r, StatusDead, nil, json.RawMessage(`{"code":"deadline"}`))
-		})
+	return s.sweep(ctx, `status IN ('queued','waiting','running') AND deadline_at <= clock_timestamp()
+		AND cancel_reason IS NULL AND unwind_at IS NULL`,
+		func(tx pgx.Tx, r *Run) error { return requestCancel(ctx, tx, r, reasonDeadline) })
+}
+
+// Prune deletes one small batch of succeeded, cancelled and continued runs
+// older than Retention, never next to an unfinished parent or child. Call it
+// until it returns 0.
+func (s *Store) Prune(ctx context.Context) (int, error) {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM runs WHERE id IN (
+			SELECT id FROM runs r WHERE status IN ('succeeded','cancelled','continued')
+			AND finished_at < clock_timestamp() - $1::bigint * interval '1 millisecond'
+			AND NOT EXISTS (SELECT 1 FROM runs p WHERE p.id = r.parent_id AND p.`+unfinished+`)
+			AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_id = r.id AND c.`+unfinished+`)
+			LIMIT $2 FOR UPDATE SKIP LOCKED)`, s.Retention.Milliseconds(), pruneBatch)
+	return int(tag.RowsAffected()), err
 }

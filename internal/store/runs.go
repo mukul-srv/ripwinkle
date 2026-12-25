@@ -21,6 +21,7 @@ type NewRun struct {
 	Delay          time.Duration
 	Deadline       time.Duration // from now; 0 means none
 	MaxCrashes     *int          // nil means 5
+	Detached       bool          // a child that is not cancelled with its parent
 }
 
 func (n *NewRun) normalize() (err error) {
@@ -46,7 +47,7 @@ func (s *Store) ensureQueue(ctx context.Context, name string) error {
 }
 
 // CreateRun returns the new run, or with created = false the run that already
-// has this workflow and idempotency key.
+// has this queue, workflow and idempotency key (the newest of its chain).
 func (s *Store) CreateRun(ctx context.Context, n NewRun) (run *Run, created bool, err error) {
 	if err := n.normalize(); err != nil {
 		return nil, false, err
@@ -66,12 +67,16 @@ func (s *Store) CreateRun(ctx context.Context, n NewRun) (run *Run, created bool
 
 func insertRun(ctx context.Context, tx pgx.Tx, n NewRun, parentID *string, parentSeq *int) (*Run, bool, error) {
 	existing := func() (*Run, error) {
-		runs, err := collect[Run](ctx, tx, `SELECT `+runCols+` FROM runs WHERE workflow = $1 AND idempotency_key = $2`,
-			n.Workflow, n.IdempotencyKey)
+		runs, err := collect[Run](ctx, tx, `SELECT `+runCols+` FROM runs
+			WHERE queue = $1 AND workflow = $2 AND idempotency_key = $3`, n.Queue, n.Workflow, n.IdempotencyKey)
 		if err != nil || len(runs) == 0 {
 			return nil, err
 		}
-		if !sameJSON(runs[0].Input, n.Input) {
+		input := runs[0].KeyInput
+		if input == nil {
+			input = runs[0].Input
+		}
+		if !sameJSON(input, n.Input) {
 			return nil, ErrIdempotencyConflict
 		}
 		return runs[0], nil
@@ -93,14 +98,14 @@ func insertRun(ctx context.Context, tx pgx.Tx, n NewRun, parentID *string, paren
 	}
 	runs, err := collect[Run](ctx, tx, `INSERT INTO runs
 		(workflow, queue, input, priority, idempotency_key, concurrency_key, max_crashes, parent_id, parent_seq,
-		 run_at, deadline_at)
+		 run_at, deadline_at, detached)
 		VALUES ($1, $2, $3, $4, nullif($5, ''), nullif($6, ''), $7, $8, $9,
-		 now() + $10::bigint * interval '1 millisecond',
-		 CASE WHEN $11::bigint > 0 THEN now() + $11::bigint * interval '1 millisecond' END)
-		ON CONFLICT (workflow, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+		 clock_timestamp() + $10::bigint * interval '1 millisecond',
+		 CASE WHEN $11::bigint > 0 THEN clock_timestamp() + $11::bigint * interval '1 millisecond' END, $12)
+		ON CONFLICT (queue, workflow, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
 		RETURNING `+runCols,
 		n.Workflow, n.Queue, n.Input, n.Priority, n.IdempotencyKey, n.ConcurrencyKey, *n.MaxCrashes,
-		parentID, parentSeq, n.Delay.Milliseconds(), n.Deadline.Milliseconds())
+		parentID, parentSeq, n.Delay.Milliseconds(), n.Deadline.Milliseconds(), n.Detached)
 	if err != nil {
 		return nil, false, err
 	}
@@ -111,7 +116,7 @@ func insertRun(ctx context.Context, tx pgx.Tx, n NewRun, parentID *string, paren
 		}
 		return r, false, err
 	}
-	if _, err := addEvent(ctx, tx, runs[0], nil, "run_created", "", nil); err != nil {
+	if _, err := addEvent(ctx, tx, runs[0], nil, "run_created", "", "", nil); err != nil {
 		return nil, false, err
 	}
 	return runs[0], true, nil
@@ -154,15 +159,22 @@ func (s *Store) ListRuns(ctx context.Context, f RunFilter) (runs []*Run, next st
 }
 
 // end moves a locked run to succeeded, dead, cancelled or blocked. Every such
-// change goes through here, so a parent never misses the end of a child.
+// change goes through here, so a parent never misses the end of a child and no
+// child outlives a failed parent. The caller holds the parent's lock too.
 func end(ctx context.Context, tx pgx.Tx, r *Run, status string, output, errData json.RawMessage) error {
 	if _, err := tx.Exec(ctx, `UPDATE runs SET status = $2, output = $3, error = $4, lease_until = NULL,
-		finished_at = CASE WHEN $2 <> 'blocked' THEN now() END WHERE id = $1`, r.ID, status, output, errData); err != nil {
+		finished_at = CASE WHEN $2 <> 'blocked' THEN clock_timestamp() END WHERE id = $1`,
+		r.ID, status, output, errData); err != nil {
 		return err
 	}
 	r.Status, r.Output, r.Error = status, output, errData
-	if _, err := addEvent(ctx, tx, r, nil, "run_finished", "", map[string]string{"status": status}); err != nil {
+	if _, err := addEvent(ctx, tx, r, nil, "run_finished", "", "", map[string]string{"status": status}); err != nil {
 		return err
+	}
+	if status == StatusDead || status == StatusCancelled {
+		if err := cascade(ctx, tx, r.ID); err != nil {
+			return err
+		}
 	}
 	if r.ParentID == nil || status == StatusBlocked {
 		return nil
@@ -192,113 +204,141 @@ func childDone(ctx context.Context, tx pgx.Tx, child *Run) error {
 	if err != nil {
 		return err
 	}
-	var name string
-	waiting := false
+	var started *Event
 	for _, e := range evs {
 		if terminal(e.Type) {
 			return nil
 		}
 		var d childData
-		if e.Type == "child_started" && json.Unmarshal(e.Data, &d) == nil && d.ChildRunID == child.ID {
-			name, waiting = e.Name, true
+		// child_started names the first run of the chain
+		if e.Type == "child_started" && json.Unmarshal(e.Data, &d) == nil && d.ChildRunID == child.chainID() {
+			started = e
 		}
 	}
-	if !waiting {
+	if started == nil {
 		return nil
 	}
-	if _, err := addEvent(ctx, tx, parent, child.ParentSeq, "child_done", name,
+	if _, err := addEvent(ctx, tx, parent, child.ParentSeq, "child_done", started.Name, started.FP,
 		childData{child.ID, child.Status, child.Output, child.Error}); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE runs SET
-		run_at = CASE WHEN status = 'waiting' THEN least(run_at, now()) ELSE run_at END,
+		run_at = CASE WHEN status = 'waiting' THEN least(run_at, clock_timestamp()) ELSE run_at END,
 		wake_pending = wake_pending OR status = 'running'
 		WHERE id = $1`, parent.ID)
 	return err
 }
 
-// Cancel ends a queued, waiting or blocked run at once. A running run is only
-// marked; its worker sees the mark at the next heartbeat.
-func (s *Store) Cancel(ctx context.Context, id string) error {
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		r, err := lockRun(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		switch r.Status {
-		case StatusCancelled:
+// Cancel cancels the newest run of the chain that id belongs to. A run with
+// history unwinds first; its worker hears of it at the next heartbeat. force
+// ends a queued, waiting or blocked run at once, without compensations, and
+// forced reports that it did.
+func (s *Store) Cancel(ctx context.Context, id string, force bool) (forced bool, err error) {
+	err = s.onHead(ctx, id, true, func(tx pgx.Tx, r *Run) error {
+		switch {
+		case r.Status == StatusCancelled:
 			return nil
-		case StatusSucceeded, StatusDead:
+		case r.Status == StatusSucceeded || r.Status == StatusDead:
 			return fmt.Errorf("%w: cancel a %s run", ErrInvalidState, r.Status)
+		case force && r.Status == StatusRunning:
+			return fmt.Errorf("%w: force a running run", ErrInvalidState)
+		case force:
+			forced = true
+			if _, err := addEvent(ctx, tx, r, nil, "cancel_requested", "", "",
+				map[string]any{"reason": reasonCancel, "force": true}); err != nil {
+				return err
+			}
+			return end(ctx, tx, r, StatusCancelled, nil, nil)
+		case r.Status == StatusBlocked:
+			return fmt.Errorf("%w: a blocked run cannot unwind; use force or retry", ErrInvalidState)
 		}
-		if r.CancelRequested {
-			return nil
-		}
-		if _, err := tx.Exec(ctx, `UPDATE runs SET cancel_requested = true WHERE id = $1`, id); err != nil {
-			return err
-		}
-		if _, err := addEvent(ctx, tx, r, nil, "cancel_requested", "", nil); err != nil {
-			return err
-		}
-		if r.Status == StatusRunning {
-			return nil
-		}
-		return end(ctx, tx, r, StatusCancelled, nil, nil)
+		return requestCancel(ctx, tx, r, reasonCancel)
 	})
+	return forced && err == nil, err
 }
 
-// Retry queues a dead or blocked run again, after a reset at the mismatched
-// position (blocked) or the first failed one (dead). A passed deadline is dropped.
-func (s *Store) Retry(ctx context.Context, id string) error {
+// Retry queues a dead or blocked run again. A dead run whose error came from
+// failed steps resets those positions and everything from next_seq on; nothing
+// else is reset. A positive deadline replaces the run's deadline.
+func (s *Store) Retry(ctx context.Context, id string, deadline time.Duration) error {
+	if deadline < 0 {
+		return fmt.Errorf("%w: deadline", ErrInvalid)
+	}
 	return s.tx(ctx, func(tx pgx.Tx) error {
+		if err := lockParent(ctx, tx, id); err != nil {
+			return err
+		}
 		r, err := lockRun(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		from, err := resetFrom(ctx, tx, r)
-		if err != nil {
-			return err
+		if r.Status != StatusDead && r.Status != StatusBlocked {
+			return fmt.Errorf("%w: retry a %s run", ErrInvalidState, r.Status)
 		}
-		if from != nil {
-			if _, err := addEvent(ctx, tx, r, nil, "reset", "", map[string]int{"from_seq": *from}); err != nil {
+		// A blocked run keeps its unwind or pending cancel: nothing is redone,
+		// and the unwind has to finish.
+		if r.Status == StatusDead && r.UnwindAt != nil {
+			return ErrCompensated
+		}
+		keep := r.Status == StatusBlocked &&
+			(r.UnwindAt != nil || (r.CancelReason != nil && *r.CancelReason == reasonCancel))
+		if deadline == 0 && !keep {
+			var passed bool
+			if err := tx.QueryRow(ctx, `SELECT coalesce(deadline_at <= clock_timestamp(), false) FROM runs
+				WHERE id = $1`, id).Scan(&passed); err != nil {
+				return err
+			}
+			if passed {
+				return ErrDeadlinePassed
+			}
+		}
+		if r.Status == StatusDead && len(r.FailedSeqs) > 0 {
+			if err := reset(ctx, tx, r, r.FailedSeqs, *r.NextSeq); err != nil {
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE runs SET status = 'queued', run_at = now(), crashes = 0,
-			cancel_requested = false, output = NULL, error = NULL, finished_at = NULL,
-			deadline_at = CASE WHEN deadline_at > now() THEN deadline_at END WHERE id = $1`, id)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE runs SET status = 'queued', run_at = clock_timestamp(), crashes = 0,
+			cancel_reason = CASE WHEN $2 THEN cancel_reason END, failed_seqs = NULL, next_seq = NULL,
+			output = NULL, error = NULL, finished_at = NULL,
+			deadline_at = CASE WHEN $3::bigint > 0 THEN clock_timestamp() + $3::bigint * interval '1 millisecond'
+				ELSE deadline_at END
+			WHERE id = $1`, id, keep, deadline.Milliseconds()); err != nil {
+			return err
+		}
+		if keep && r.UnwindAt == nil {
+			if empty, err := noHistory(ctx, tx, r); err != nil || empty {
+				if err != nil {
+					return err
+				}
+				return endRequested(ctx, tx, r)
+			}
+		}
+		return nil
 	})
 }
 
-func resetFrom(ctx context.Context, tx pgx.Tx, r *Run) (*int, error) {
-	switch r.Status {
-	case StatusBlocked:
-		var d struct {
-			Seq *int `json:"seq"`
-		}
-		_ = json.Unmarshal(r.Error, &d) // no seq: nothing to reset
-		return d.Seq, nil
-	case StatusDead:
-		evs, err := liveEvents(ctx, tx, r.ID, nil) // ordered by seq
-		if err != nil {
-			return nil, err
-		}
-		for _, e := range evs {
-			var d childData
-			if e.Type == "step_failed" || (e.Type == "child_done" &&
-				json.Unmarshal(e.Data, &d) == nil && d.Status != StatusSucceeded) {
-				return e.Seq, nil
-			}
-		}
-		return nil, nil
+// reset covers the positions in seqs and those at or after from, and frees the
+// signals consumed there.
+func reset(ctx context.Context, tx pgx.Tx, r *Run, seqs []int, from int) error {
+	if _, err := addEvent(ctx, tx, r, nil, "reset", "", "",
+		map[string]any{"seqs": seqs, "from_seq": from}); err != nil {
+		return err
 	}
-	return nil, fmt.Errorf("%w: retry a %s run", ErrInvalidState, r.Status)
+	if _, err := tx.Exec(ctx, `UPDATE signals SET consumed_at = NULL, consumed_seq = NULL
+		WHERE run_id = $1 AND (consumed_seq >= $2 OR consumed_seq = ANY($3))`, r.ID, from, seqs); err != nil {
+		return err
+	}
+	evs, err := liveEvents(ctx, tx, r.ID, nil)
+	if err != nil {
+		return err
+	}
+	r.HistoryLen = len(evs)
+	_, err = tx.Exec(ctx, `UPDATE runs SET history_len = $2 WHERE id = $1`, r.ID, len(evs))
+	return err
 }
 
-// Fork starts a new run that keeps the results of the source before fromSeq.
-// A nil input keeps the source input. Unfinished positions are not copied,
-// except step_intent, so that an AtMostOnce step is still never run twice.
+// Fork starts a new run that keeps the terminal events of the source before
+// fromSeq. A nil input keeps the source input. Compensations are never copied.
 func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.RawMessage) (fork *Run, err error) {
 	if fromSeq < 0 {
 		return nil, fmt.Errorf("%w: from_seq", ErrInvalid)
@@ -319,35 +359,34 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 		return nil, err
 	}
 	err = s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := lockRun(ctx, tx, id); err != nil { // a stable history
+		r, err := lockRun(ctx, tx, id) // a stable history
+		if err != nil {
 			return err
 		}
 		evs, err := liveEvents(ctx, tx, id, nil)
 		if err != nil {
 			return err
 		}
-		done := map[int]bool{}
-		for _, e := range evs {
-			if terminal(e.Type) {
-				done[*e.Seq] = true
-			}
-		}
 		if fork, _, err = insertRun(ctx, tx, n, nil, nil); err != nil {
 			return err
 		}
-		if _, err := addEvent(ctx, tx, fork, nil, "run_forked", "",
+		if _, err := addEvent(ctx, tx, fork, nil, "run_forked", "", "",
 			map[string]any{"from_run_id": id, "from_seq": fromSeq}); err != nil {
 			return err
 		}
+		below := fromSeq
+		if r.UnwindAt != nil {
+			below = min(below, *r.UnwindAt)
+		}
 		for _, e := range evs {
-			if *e.Seq >= fromSeq || (!done[*e.Seq] && e.Type != "step_intent") {
+			if *e.Seq >= below || !terminal(e.Type) {
 				continue
 			}
 			var data any
 			if e.Data != nil {
 				data = e.Data
 			}
-			if _, err := addEvent(ctx, tx, fork, e.Seq, e.Type, e.Name, data); err != nil {
+			if _, err := addEvent(ctx, tx, fork, e.Seq, e.Type, e.Name, e.FP, data); err != nil {
 				return err
 			}
 		}
@@ -359,8 +398,8 @@ func (s *Store) Fork(ctx context.Context, id string, fromSeq int, input json.Raw
 	return fork, nil
 }
 
-// Signal stores a signal for the run and wakes it if it waits for that name.
-// A repeat with the same idempotency key does nothing.
+// Signal stores a signal for the newest run of the chain and wakes it if it
+// waits for that name. A repeat with the same idempotency key does nothing.
 func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessage, key string) error {
 	if name == "" {
 		return fmt.Errorf("%w: signal name", ErrInvalid)
@@ -369,16 +408,14 @@ func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessag
 	if err != nil {
 		return err
 	}
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		r, err := lockRun(ctx, tx, id)
-		if err != nil {
-			return err
-		}
+	return s.onHead(ctx, id, false, func(tx pgx.Tx, r *Run) error {
 		if key != "" {
 			var oldName string
 			var old json.RawMessage
-			err := tx.QueryRow(ctx, `SELECT name, payload FROM signals WHERE run_id = $1 AND idempotency_key = $2`,
-				id, key).Scan(&oldName, &old)
+			// consumed signals stay on the run that consumed them
+			err := tx.QueryRow(ctx, `SELECT name, payload FROM signals WHERE idempotency_key = $2
+				AND run_id IN (SELECT id FROM runs WHERE id = $1 OR first_id = $1) LIMIT 1`,
+				r.chainID(), key).Scan(&oldName, &old)
 			if err == nil {
 				if oldName != name || !sameJSON(old, data) {
 					return ErrIdempotencyConflict
@@ -392,20 +429,20 @@ func (s *Store) Signal(ctx context.Context, id, name string, data json.RawMessag
 		if r.Status == StatusSucceeded || r.Status == StatusCancelled {
 			return fmt.Errorf("%w: signal a %s run", ErrInvalidState, r.Status)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO signals (run_id, name, payload, idempotency_key)
-			VALUES ($1, $2, $3, nullif($4, ''))`, id, name, data, key); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO signals (run_id, name, payload, idempotency_key, created_at)
+			VALUES ($1, $2, $3, nullif($4, ''), clock_timestamp())`, r.ID, name, data, key); err != nil {
 			return err
 		}
 		if r.Status != StatusWaiting {
 			return nil // running: Suspend looks for it; queued: Claim does
 		}
-		waits, err := openWaits(ctx, tx, id)
+		waits, err := openWaits(ctx, tx, r)
 		if err != nil {
 			return err
 		}
 		for _, w := range waits {
 			if w.kind == "signal" && w.name == name {
-				_, err = tx.Exec(ctx, `UPDATE runs SET run_at = least(run_at, now()) WHERE id = $1`, id)
+				_, err = tx.Exec(ctx, `UPDATE runs SET run_at = least(run_at, clock_timestamp()) WHERE id = $1`, r.ID)
 				return err
 			}
 		}

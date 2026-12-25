@@ -3,12 +3,15 @@
 // Lock order. Every transaction takes row locks in this order and no other:
 //
 //	queue row -> run rows (claim only, always SKIP LOCKED)
-//	child run row -> parent run row
+//	ancestor run row -> descendant run row (everything else)
 //
 // Claim is the only holder of a queue lock and never waits for a run lock. A
-// child that ends locks its parent; nothing locks an existing child while it
-// holds the parent. A transaction never holds two unrelated run locks that it
-// had to wait for (the reapers and Heartbeat use one transaction per run).
+// transaction that may end a run, and so write to its parent, locks the parent
+// before the run (lockParent). A cascade then goes down, oldest child first. The
+// successor of ContinueAsNew shares the parent of the run it replaces. A
+// transaction never holds two unrelated run trees that it had to wait for (the
+// reapers and Heartbeat use one transaction per run). The reaper row is locked
+// alone.
 package store
 
 import (
@@ -34,6 +37,8 @@ var (
 	ErrInvalid             = errors.New("invalid argument")
 	ErrTooLarge            = errors.New("payload too large")
 	ErrHistoryFull         = errors.New("run has too many events")
+	ErrCompensated         = errors.New("compensated")
+	ErrDeadlinePassed      = errors.New("deadline passed")
 )
 
 const (
@@ -44,6 +49,7 @@ const (
 	StatusDead      = "dead"
 	StatusCancelled = "cancelled"
 	StatusBlocked   = "blocked"
+	StatusContinued = "continued"
 )
 
 const (
@@ -52,6 +58,15 @@ const (
 
 	defaultQueue      = "default"
 	defaultMaxCrashes = 5
+
+	outageGap    = 10 * time.Second // between reaper ticks
+	unclaimedAge = 10 * time.Second // a claim the worker does not list by then is lost
+	pruneBatch   = 100
+
+	reasonCancel   = "cancel"
+	reasonDeadline = "deadline"
+
+	unfinished = `status IN ('queued','running','waiting','blocked')`
 )
 
 // Store is safe for concurrent use.
@@ -59,10 +74,12 @@ type Store struct {
 	pool *pgxpool.Pool
 	// Lease is how long a claim or heartbeat holds a run.
 	Lease time.Duration
+	// Retention is how long Prune keeps a finished run.
+	Retention time.Duration
 }
 
 func New(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool, Lease: 30 * time.Second}
+	return &Store{pool: pool, Lease: 30 * time.Second, Retention: 30 * 24 * time.Hour}
 }
 
 type querier interface {
@@ -84,38 +101,45 @@ func collect[T any](ctx context.Context, q querier, sql string, args ...any) ([]
 }
 
 type Run struct {
-	ID              string          `db:"id" json:"id"`
-	Num             int64           `db:"num" json:"-"`
-	Workflow        string          `db:"workflow" json:"workflow"`
-	Queue           string          `db:"queue" json:"queue"`
-	Status          string          `db:"status" json:"status"`
-	Input           json.RawMessage `db:"input" json:"input"`
-	Output          json.RawMessage `db:"output" json:"output,omitempty"`
-	Error           json.RawMessage `db:"error" json:"error,omitempty"`
-	Priority        int             `db:"priority" json:"priority"`
-	RunAt           *time.Time      `db:"run_at" json:"run_at,omitempty"` // nil: waiting with no wake time
-	Epoch           int64           `db:"epoch" json:"epoch"`
-	LeaseUntil      *time.Time      `db:"lease_until" json:"lease_until,omitempty"`
-	WorkerID        *string         `db:"worker_id" json:"worker_id,omitempty"`
-	Crashes         int             `db:"crashes" json:"crashes"`
-	MaxCrashes      int             `db:"max_crashes" json:"max_crashes"`
-	DeadlineAt      *time.Time      `db:"deadline_at" json:"deadline_at,omitempty"`
-	CancelRequested bool            `db:"cancel_requested" json:"cancel_requested"`
-	WakePending     bool            `db:"wake_pending" json:"-"`
-	HistoryLen      int             `db:"history_len" json:"-"`
-	IdempotencyKey  *string         `db:"idempotency_key" json:"idempotency_key,omitempty"`
-	ConcurrencyKey  *string         `db:"concurrency_key" json:"concurrency_key,omitempty"`
-	ParentID        *string         `db:"parent_id" json:"parent_id,omitempty"`
-	ParentSeq       *int            `db:"parent_seq" json:"parent_seq,omitempty"`
-	CreatedAt       time.Time       `db:"created_at" json:"created_at"`
-	FinishedAt      *time.Time      `db:"finished_at" json:"finished_at,omitempty"`
+	ID             string          `db:"id" json:"id"`
+	Num            int64           `db:"num" json:"-"`
+	Workflow       string          `db:"workflow" json:"workflow"`
+	Queue          string          `db:"queue" json:"queue"`
+	Status         string          `db:"status" json:"status"`
+	Input          json.RawMessage `db:"input" json:"input"`
+	Output         json.RawMessage `db:"output" json:"output,omitempty"`
+	Error          json.RawMessage `db:"error" json:"error,omitempty"`
+	Priority       int             `db:"priority" json:"priority"`
+	RunAt          *time.Time      `db:"run_at" json:"run_at,omitempty"` // nil: waiting with no wake time
+	Epoch          int64           `db:"epoch" json:"epoch"`
+	LeaseUntil     *time.Time      `db:"lease_until" json:"lease_until,omitempty"`
+	WorkerID       *string         `db:"worker_id" json:"worker_id,omitempty"`
+	Crashes        int             `db:"crashes" json:"crashes"`
+	MaxCrashes     int             `db:"max_crashes" json:"max_crashes"`
+	DeadlineAt     *time.Time      `db:"deadline_at" json:"deadline_at,omitempty"`
+	CancelReason   *string         `db:"cancel_reason" json:"cancel_reason,omitempty"`
+	UnwindAt       *int            `db:"unwind_at" json:"unwind_at,omitempty"`
+	FailedSeqs     []int           `db:"failed_seqs" json:"-"`
+	NextSeq        *int            `db:"next_seq" json:"-"`
+	WakePending    bool            `db:"wake_pending" json:"-"`
+	HistoryLen     int             `db:"history_len" json:"-"`
+	IdempotencyKey *string         `db:"idempotency_key" json:"idempotency_key,omitempty"`
+	ConcurrencyKey *string         `db:"concurrency_key" json:"concurrency_key,omitempty"`
+	ParentID       *string         `db:"parent_id" json:"parent_id,omitempty"`
+	ParentSeq      *int            `db:"parent_seq" json:"parent_seq,omitempty"`
+	Detached       bool            `db:"detached" json:"detached,omitempty"`
+	FirstID        *string         `db:"first_id" json:"first_id,omitempty"`
+	KeyInput       json.RawMessage `db:"key_input" json:"-"`
+	ClaimedAt      *time.Time      `db:"claimed_at" json:"-"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
+	FinishedAt     *time.Time      `db:"finished_at" json:"finished_at,omitempty"`
 }
 
 const runCols = `id, num, workflow, queue, status, input, output, error, priority,
 	CASE WHEN isfinite(run_at) THEN run_at END AS run_at,
-	epoch, lease_until, worker_id, crashes, max_crashes, deadline_at, cancel_requested,
+	epoch, lease_until, worker_id, crashes, max_crashes, deadline_at, cancel_reason, unwind_at, failed_seqs, next_seq,
 	wake_pending, history_len, idempotency_key, concurrency_key, parent_id, parent_seq,
-	created_at, finished_at`
+	detached, first_id, key_input, claimed_at, created_at, finished_at`
 
 func getRun(ctx context.Context, q querier, id, suffix string) (*Run, error) {
 	runs, err := collect[Run](ctx, q, `SELECT `+runCols+` FROM runs WHERE id = $1 `+suffix, id)
@@ -132,10 +156,72 @@ func lockRun(ctx context.Context, tx pgx.Tx, id string) (*Run, error) {
 	return getRun(ctx, tx, id, "FOR UPDATE")
 }
 
+// lockParent locks the parent of a run, if it still has one. See the lock order.
+func lockParent(ctx context.Context, tx pgx.Tx, id string) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM runs WHERE id = (SELECT parent_id FROM runs WHERE id = $1) FOR UPDATE`, id)
+	return err
+}
+
+// chainID is the ID of the first run of the ContinueAsNew chain of r.
+func (r *Run) chainID() string {
+	if r.FirstID != nil {
+		return *r.FirstID
+	}
+	return r.ID
+}
+
+// onHead runs fn on the locked, newest run of the chain that id belongs to.
+// withParent is for calls that may end the run.
+func (s *Store) onHead(ctx context.Context, id string, withParent bool, fn func(pgx.Tx, *Run) error) error {
+	moved := errors.New("continued")
+	for {
+		chain := id // the first ID finds its chain even after that run was pruned
+		r, err := s.GetRun(ctx, id)
+		if err == nil {
+			chain = r.chainID()
+		} else if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		var head string
+		err = s.pool.QueryRow(ctx, `SELECT id FROM runs WHERE (id = $1 OR first_id = $1) AND status <> 'continued'`,
+			chain).Scan(&head)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		err = s.tx(ctx, func(tx pgx.Tx) error {
+			if withParent {
+				if err := lockParent(ctx, tx, head); err != nil {
+					return err
+				}
+			}
+			r, err := lockRun(ctx, tx, head)
+			if err != nil {
+				return err
+			}
+			if r.Status == StatusContinued {
+				return moved
+			}
+			return fn(tx, r)
+		})
+		if !errors.Is(err, moved) {
+			return err
+		}
+	}
+}
+
 // leased is the only door for worker writes: it locks the run row and requires
-// status = running and the caller's epoch.
-func (s *Store) leased(ctx context.Context, id string, epoch int64, fn func(pgx.Tx, *Run) error) error {
+// status = running and the caller's epoch. withParent is for calls that may end
+// the run.
+func (s *Store) leased(ctx context.Context, id string, epoch int64, withParent bool, fn func(pgx.Tx, *Run) error) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
+		if withParent {
+			if err := lockParent(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		r, err := lockRun(ctx, tx, id)
 		if err != nil {
 			return err

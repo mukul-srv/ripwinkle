@@ -11,7 +11,7 @@ import (
 func TestMigrateIsSafeConcurrently(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
-	sql(t, s, `DROP TABLE runs, events, queues, signals, schedules, workers, schema_version CASCADE`)
+	sql(t, s, `DROP TABLE runs, events, queues, signals, schedules, workers, schema_version, reaper CASCADE`)
 	sql(t, s, `DROP FUNCTION runs_sort_at`)
 	var wg sync.WaitGroup
 	for range 8 {
@@ -58,8 +58,13 @@ func TestCreateRun(t *testing.T) {
 	n.Input = js(`{"a":2}`)
 	_, _, err = s.CreateRun(ctx, n)
 	wantErr(t, err, ErrIdempotencyConflict)
-	n.Workflow = "other" // keys are per workflow
+	n.Workflow = "other" // keys are per queue and workflow
 	_, created, err = s.CreateRun(ctx, n)
+	must(t, err)
+	equal(t, created, true)
+	elsewhere := n
+	elsewhere.Queue = "q2"
+	_, created, err = s.CreateRun(ctx, elsewhere)
 	must(t, err)
 	equal(t, created, true)
 
@@ -77,16 +82,16 @@ func TestCreateRun(t *testing.T) {
 	_, err = s.GetRun(ctx, "nope")
 	wantErr(t, err, ErrNotFound)
 
-	first, next, err := s.ListRuns(ctx, RunFilter{Limit: 1})
+	first, next, err := s.ListRuns(ctx, RunFilter{Queue: "default", Limit: 1})
 	must(t, err)
-	second, next, err := s.ListRuns(ctx, RunFilter{Limit: 1, Cursor: next})
+	second, next, err := s.ListRuns(ctx, RunFilter{Queue: "default", Limit: 1, Cursor: next})
 	must(t, err)
 	equal(t, next, "")
 	equal(t, first[0].Workflow+second[0].Workflow, "otherwf")
 
 	qs, err := s.ListQueues(ctx)
 	must(t, err)
-	equal(t, len(qs), 1)
+	equal(t, len(qs), 2)
 }
 
 func TestPriorityAndPause(t *testing.T) {
@@ -133,11 +138,11 @@ func TestStaleLeaseChangesNothing(t *testing.T) {
 	wantErr(t, err, ErrStaleLease)
 	_, err = appendEv(s, first, 0, "step_completed", "a", `{"result":1}`) // even a repeat
 	wantErr(t, err, ErrStaleLease)
-	_, err = s.StartChild(ctx, id, first.Epoch, 1, "c", NewRun{Workflow: "wf"})
+	_, err = s.StartChild(ctx, id, first.Epoch, 1, "c", "", NewRun{Workflow: "wf"})
 	wantErr(t, err, ErrStaleLease)
 	wantErr(t, s.Suspend(ctx, id, first.Epoch, nil), ErrStaleLease)
 	for _, st := range []string{StatusSucceeded, StatusDead, StatusBlocked, StatusCancelled} {
-		wantErr(t, s.Finish(ctx, id, first.Epoch, st, nil, nil), ErrStaleLease)
+		wantErr(t, finish(s, id, first.Epoch, st, nil, nil), ErrStaleLease)
 	}
 	wantErr(t, s.Release(ctx, id, first.Epoch), ErrStaleLease)
 	lost, _, err := s.Heartbeat(ctx, "w", []Lease{{id, first.Epoch}})
@@ -176,32 +181,27 @@ func TestCancel(t *testing.T) {
 	s := newStore(t)
 
 	queued := create(t, s, NewRun{}).ID
-	must(t, s.Cancel(ctx, queued))
+	must(t, cancel(s, queued))
 	status(t, s, queued, StatusCancelled)
-	must(t, s.Cancel(ctx, queued))
+	must(t, cancel(s, queued))
 	wantErr(t, s.Signal(ctx, queued, "x", nil, ""), ErrInvalidState)
 
-	for _, st := range []string{StatusWaiting, StatusBlocked} {
-		task := running(t, s)
-		if st == StatusWaiting {
-			must(t, s.Suspend(ctx, task.Run.ID, task.Epoch, nil))
-		} else {
-			must(t, s.Finish(ctx, task.Run.ID, task.Epoch, StatusBlocked, nil, js(`{"seq":0}`)))
-		}
-		status(t, s, task.Run.ID, st)
-		must(t, s.Cancel(ctx, task.Run.ID))
-		status(t, s, task.Run.ID, StatusCancelled)
-	}
+	// no history: a waiting run ends at once
+	waiting := running(t, s)
+	must(t, s.Suspend(ctx, waiting.Run.ID, waiting.Epoch, nil))
+	must(t, cancel(s, waiting.Run.ID))
+	status(t, s, waiting.Run.ID, StatusCancelled)
 
 	ends := map[string]func(Task){
 		"finish": func(k Task) {
-			lost, cancelled, err := s.Heartbeat(ctx, "w", []Lease{{k.Run.ID, k.Epoch}})
+			lost, unwind, err := s.Heartbeat(ctx, "w", []Lease{{k.Run.ID, k.Epoch}})
 			must(t, err)
 			equal(t, len(lost), 0)
-			equal(t, len(cancelled), 1)
-			must(t, s.Finish(ctx, k.Run.ID, k.Epoch, StatusCancelled, nil, nil))
+			equal(t, len(unwind), 1)
+			equal(t, unwind[0], Unwind{k.Run.ID, "cancel"})
+			must(t, finish(s, k.Run.ID, k.Epoch, StatusCancelled, nil, nil))
 		},
-		"blocked": func(k Task) { must(t, s.Finish(ctx, k.Run.ID, k.Epoch, StatusBlocked, nil, nil)) },
+		"blocked": func(k Task) { must(t, finish(s, k.Run.ID, k.Epoch, StatusBlocked, nil, nil)) },
 		"suspend": func(k Task) { must(t, s.Suspend(ctx, k.Run.ID, k.Epoch, nil)) },
 		"release": func(k Task) { must(t, s.Release(ctx, k.Run.ID, k.Epoch)) },
 		"expiry": func(k Task) {
@@ -213,17 +213,17 @@ func TestCancel(t *testing.T) {
 	for name, endIt := range ends {
 		t.Log(name)
 		task := running(t, s)
-		wantErr(t, s.Finish(ctx, task.Run.ID, task.Epoch, StatusCancelled, nil, nil), ErrInvalidState)
-		must(t, s.Cancel(ctx, task.Run.ID))
+		wantErr(t, finish(s, task.Run.ID, task.Epoch, StatusCancelled, nil, nil), ErrInvalidState)
+		must(t, cancel(s, task.Run.ID))
 		status(t, s, task.Run.ID, StatusRunning)
 		endIt(task)
 		status(t, s, task.Run.ID, StatusCancelled)
 	}
 
 	task := running(t, s)
-	must(t, s.Finish(ctx, task.Run.ID, task.Epoch, StatusSucceeded, js(`1`), nil))
-	wantErr(t, s.Cancel(ctx, task.Run.ID), ErrInvalidState)
-	wantErr(t, s.Retry(ctx, task.Run.ID), ErrInvalidState)
+	must(t, finish(s, task.Run.ID, task.Epoch, StatusSucceeded, js(`1`), nil))
+	wantErr(t, cancel(s, task.Run.ID), ErrInvalidState)
+	wantErr(t, retry(s, task.Run.ID), ErrInvalidState)
 }
 
 func TestDeadline(t *testing.T) {
@@ -231,10 +231,12 @@ func TestDeadline(t *testing.T) {
 	s := newStore(t)
 
 	runningTask := running(t, s)
+	add(t, s, runningTask, 0, "step_completed", "a", `{}`)
 	waiting := running(t, s)
 	must(t, s.Suspend(ctx, waiting.Run.ID, waiting.Epoch, nil))
 	blocked := running(t, s)
-	must(t, s.Finish(ctx, blocked.Run.ID, blocked.Epoch, StatusBlocked, nil, nil))
+	add(t, s, blocked, 0, "step_completed", "a", `{}`)
+	must(t, finish(s, blocked.Run.ID, blocked.Epoch, StatusBlocked, nil, nil))
 	queued := create(t, s, NewRun{Deadline: time.Hour})
 	for _, id := range []string{runningTask.Run.ID, waiting.Run.ID, blocked.Run.ID, queued.ID} {
 		overdue(t, s, id)
@@ -243,13 +245,22 @@ func TestDeadline(t *testing.T) {
 	n, err := s.ReapDeadlines(ctx)
 	must(t, err)
 	equal(t, n, 3)
-	for _, id := range []string{runningTask.Run.ID, waiting.Run.ID, queued.ID} {
+	for _, id := range []string{waiting.Run.ID, queued.ID} {
 		equal(t, string(status(t, s, id, StatusDead).Error), `{"code":"deadline"}`)
 	}
 	status(t, s, blocked.Run.ID, StatusBlocked)
-	wantErr(t, s.Suspend(ctx, runningTask.Run.ID, runningTask.Epoch, nil), ErrStaleLease)
 
-	must(t, s.Retry(ctx, queued.ID)) // drops the passed deadline
+	// a run with history unwinds before it ends
+	status(t, s, runningTask.Run.ID, StatusRunning)
+	_, unwind, err := s.Heartbeat(ctx, "w", []Lease{{runningTask.Run.ID, runningTask.Epoch}})
+	must(t, err)
+	equal(t, unwind[0].Reason, "deadline")
+	must(t, finish(s, runningTask.Run.ID, runningTask.Epoch, StatusCancelled, nil, nil))
+	equal(t, string(status(t, s, runningTask.Run.ID, StatusDead).Error), `{"code":"deadline"}`)
+
+	wantErr(t, retry(s, queued.ID), ErrDeadlinePassed)
+	wantErr(t, retry(s, blocked.Run.ID), ErrDeadlinePassed)
+	must(t, s.Retry(ctx, queued.ID, time.Hour))
 	equal(t, claimOne(t, s).Run.ID, queued.ID)
 }
 
@@ -262,22 +273,22 @@ func TestAppendEvents(t *testing.T) {
 	done := add(t, s, task, 0, "step_completed", "a", `{"result":1,"attempt":1}`)
 	equal(t, add(t, s, task, 0, "step_completed", "a", `{"attempt":1, "result":1}`).ID, done.ID)
 	for _, bad := range []NewEvent{
-		{0, "step_completed", "a", js(`{"result":2,"attempt":1}`)},
-		{0, "step_failed", "a", nil},
-		{0, "step_intent", "a", nil},
-		{0, "step_completed", "b", nil},
-		{0, "sleep_started", "a", js(`{"delay_ms":1}`)},
+		{0, "step_completed", "a", js(`{"result":2,"attempt":1}`), ""},
+		{0, "step_failed", "a", nil, ""},
+		{0, "step_intent", "a", nil, ""},
+		{0, "step_completed", "b", nil, ""},
+		{0, "sleep_started", "a", js(`{"delay_ms":1}`), ""},
 	} {
 		_, err := s.AppendEvents(ctx, id, task.Epoch, []NewEvent{bad})
 		wantErr(t, err, ErrInvalidState)
 	}
 	for _, bad := range []NewEvent{
-		{1, "child_done", "a", nil},
-		{1, "sleep_done", "a", nil},
-		{1, "sleep_started", "a", nil},
-		{1, "sleep_started", "a", js(`{"wake_at":"soon"}`)},
-		{1, "step_completed", "a", js(`[1]`)},
-		{-1, "step_completed", "a", nil},
+		{1, "child_done", "a", nil, ""},
+		{1, "sleep_done", "a", nil, ""},
+		{1, "sleep_started", "a", nil, ""},
+		{1, "sleep_started", "a", js(`{"wake_at":"soon"}`), ""},
+		{1, "step_completed", "a", js(`[1]`), ""},
+		{-1, "step_completed", "a", nil, ""},
 	} {
 		_, err := s.AppendEvents(ctx, id, task.Epoch, []NewEvent{bad})
 		wantErr(t, err, ErrInvalid)
@@ -285,7 +296,7 @@ func TestAppendEvents(t *testing.T) {
 
 	// atomic: the good event is not kept when the next one fails
 	_, err := s.AppendEvents(ctx, id, task.Epoch,
-		[]NewEvent{{1, "step_completed", "b", nil}, {0, "step_failed", "a", nil}})
+		[]NewEvent{{1, "step_completed", "b", nil, ""}, {0, "step_failed", "a", nil, ""}})
 	wantErr(t, err, ErrInvalidState)
 	equal(t, history(t, s, id), "[0:step_completed]")
 
@@ -298,7 +309,8 @@ func TestAppendEvents(t *testing.T) {
 		RetryAt time.Time `json:"retry_at"`
 	}
 	must(t, json.Unmarshal(failed.Data, &d))
-	if left := d.RetryAt.Sub(failed.CreatedAt); left != time.Minute {
+	// the clock read comes after the transaction start that created_at holds
+	if left := d.RetryAt.Sub(failed.CreatedAt); left < time.Minute || left > time.Minute+time.Second {
 		t.Fatalf("retry_at is %v after the event", left)
 	}
 	add(t, s, task, 1, "step_intent", "c", `{"attempt":2}`)
@@ -308,14 +320,14 @@ func TestAppendEvents(t *testing.T) {
 	big := `{"result":"` + strings.Repeat("x", MaxPayload) + `"}`
 	_, err = appendEv(s, task, 2, "step_completed", "d", big)
 	wantErr(t, err, ErrTooLarge)
-	wantErr(t, s.Finish(ctx, id, task.Epoch, StatusSucceeded, js(big), nil), ErrTooLarge)
+	wantErr(t, finish(s, id, task.Epoch, StatusSucceeded, js(big), nil), ErrTooLarge)
 
 	sql(t, s, `UPDATE runs SET history_len = $2 WHERE id = $1`, id, MaxHistory-1)
 	_, err = s.AppendEvents(ctx, id, task.Epoch,
-		[]NewEvent{{2, "step_completed", "d", nil}, {3, "step_completed", "e", nil}})
+		[]NewEvent{{2, "step_completed", "d", nil, ""}, {3, "step_completed", "e", nil, ""}})
 	wantErr(t, err, ErrHistoryFull)
 	add(t, s, task, 2, "step_completed", "d", `{}`)
-	_, err = s.StartChild(ctx, id, task.Epoch, 3, "e", NewRun{Workflow: "wf"})
+	_, err = s.StartChild(ctx, id, task.Epoch, 3, "e", "", NewRun{Workflow: "wf"})
 	wantErr(t, err, ErrHistoryFull)
 	add(t, s, task, 0, "step_completed", "a", `{"result":1,"attempt":1}`) // repeats still answer
 }
@@ -360,9 +372,9 @@ func TestChildResultReachesParent(t *testing.T) {
 	ends := map[string]func(child string){
 		StatusSucceeded: func(string) {
 			k := claim(t, s, "kid", 1)[0]
-			must(t, s.Finish(ctx, k.Run.ID, k.Epoch, StatusSucceeded, js(`7`), nil))
+			must(t, finish(s, k.Run.ID, k.Epoch, StatusSucceeded, js(`7`), nil))
 		},
-		StatusCancelled: func(id string) { must(t, s.Cancel(ctx, id)) },
+		StatusCancelled: func(id string) { must(t, cancel(s, id)) },
 		StatusDead: func(id string) {
 			overdue(t, s, id)
 			_, err := s.ReapDeadlines(ctx)
@@ -379,12 +391,12 @@ func TestChildResultReachesParent(t *testing.T) {
 	for want, endChild := range ends {
 		parent := running(t, s)
 		id := parent.Run.ID
-		child, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", NewRun{Workflow: "kid"})
+		child, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", "", NewRun{Workflow: "kid"})
 		must(t, err)
-		again, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", NewRun{Workflow: "kid"})
+		again, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", "", NewRun{Workflow: "kid"})
 		must(t, err)
 		equal(t, again.ID, child.ID)
-		_, err = s.StartChild(ctx, id, parent.Epoch, 0, "other", NewRun{Workflow: "kid"})
+		_, err = s.StartChild(ctx, id, parent.Epoch, 0, "other", "", NewRun{Workflow: "kid"})
 		wantErr(t, err, ErrInvalidState)
 		must(t, s.Suspend(ctx, id, parent.Epoch, nil))
 		equal(t, len(claim(t, s, "wf", 1)), 0)
@@ -396,7 +408,7 @@ func TestChildResultReachesParent(t *testing.T) {
 		must(t, json.Unmarshal(parent.Events[1].Data, &d))
 		equal(t, d.ChildRunID, child.ID)
 		equal(t, d.Status, strings.TrimSpace(want))
-		must(t, s.Finish(ctx, id, parent.Epoch, StatusSucceeded, nil, nil))
+		must(t, finish(s, id, parent.Epoch, StatusSucceeded, nil, nil))
 	}
 }
 
@@ -405,28 +417,54 @@ func TestRetryAndFork(t *testing.T) {
 	s := newStore(t)
 	task := running(t, s)
 	id := task.Run.ID
+	must(t, s.Signal(ctx, id, "go", js(`1`), ""))
 	add(t, s, task, 0, "step_completed", "a", `{}`)
 	add(t, s, task, 1, "step_failed", "b", `{}`)
-	add(t, s, task, 2, "step_completed", "c", `{}`)
-	must(t, s.Finish(ctx, id, task.Epoch, StatusDead, nil, js(`{"message":"no"}`)))
+	add(t, s, task, 2, "step_completed", "c", `{}`) // a parallel sibling
+	add(t, s, task, 3, "signal_waiting", "go", `{}`)
+	must(t, s.Suspend(ctx, id, task.Epoch, nil))
+	task = claimOne(t, s)
+	equal(t, task.Events[len(task.Events)-1].Type, "signal_received")
+	_, err := s.Finish(ctx, id, task.Epoch, Result{Status: StatusDead, Error: js(`{"message":"no"}`),
+		FailedSeqs: []int{1}, NextSeq: 3})
+	must(t, err)
 
-	must(t, s.Retry(ctx, id))
+	must(t, retry(s, id))
 	r := status(t, s, id, StatusQueued)
 	equal(t, string(r.Error), "")
-	equal(t, history(t, s, id), "[0:step_completed]")
+	equal(t, history(t, s, id), "[0:step_completed 2:step_completed]")
 
 	task = claimOne(t, s)
+	equal(t, task.Generation(1), 0) // a failed step keeps its key
+	equal(t, task.Generation(3), 1)
 	add(t, s, task, 1, "step_completed", "b", `{}`)
-	add(t, s, task, 2, "step_failed", "c", `{}`)
-	must(t, s.Finish(ctx, id, task.Epoch, StatusDead, nil, nil))
-	must(t, s.Retry(ctx, id))
-	equal(t, history(t, s, id), "[0:step_completed 1:step_completed]") // after two resets
+	add(t, s, task, 3, "signal_waiting", "go", `{}`) // the signal was freed
+	must(t, s.Suspend(ctx, id, task.Epoch, nil))
+	task = claimOne(t, s)
+	equal(t, string(task.Events[len(task.Events)-1].Data), `{"payload":1}`)
+
+	// no failed step caused it: nothing is reset
+	want := history(t, s, id)
+	must(t, finish(s, id, task.Epoch, StatusDead, nil, nil))
+	must(t, retry(s, id))
+	equal(t, history(t, s, id), want)
 
 	task = claimOne(t, s)
-	add(t, s, task, 2, "step_completed", "c", `{}`)
-	must(t, s.Finish(ctx, id, task.Epoch, StatusBlocked, nil, js(`{"seq":1}`)))
-	must(t, s.Retry(ctx, id))
-	equal(t, history(t, s, id), "[0:step_completed]")
+	must(t, finish(s, id, task.Epoch, StatusBlocked, nil, js(`{"seq":1}`)))
+	must(t, retry(s, id))
+	equal(t, history(t, s, id), want)
+
+	// dead by crashes: no reset, and a fresh count
+	sql(t, s, `UPDATE runs SET max_crashes = 0 WHERE id = $1`, id)
+	claimOne(t, s)
+	expire(t, s, id)
+	_, err = s.ReapExpired(ctx)
+	must(t, err)
+	status(t, s, id, StatusDead)
+	must(t, retry(s, id))
+	equal(t, status(t, s, id, StatusQueued).Crashes, 0)
+	equal(t, history(t, s, id), want)
+
 	all, err := s.Events(ctx, id, 0)
 	must(t, err)
 	rest, err := s.Events(ctx, id, all[0].ID)
@@ -434,15 +472,17 @@ func TestRetryAndFork(t *testing.T) {
 	equal(t, len(rest), len(all)-1)
 
 	task = claimOne(t, s)
-	add(t, s, task, 1, "sleep_started", "nap", `{"delay_ms":3600000}`)
-	add(t, s, task, 2, "step_intent", "pay", `{}`)
-	add(t, s, task, 3, "step_completed", "d", `{}`)
-	add(t, s, task, 4, "step_completed", "e", `{}`)
+	add(t, s, task, 4, "sleep_started", "nap", `{"delay_ms":3600000}`)
+	add(t, s, task, 5, "step_intent", "pay", `{}`)
+	add(t, s, task, 6, "step_completed", "d", `{}`)
+	add(t, s, task, 7, "step_completed", "e", `{}`)
 
-	fork, err := s.Fork(ctx, id, 4, js(`"new"`))
+	// only terminal events below from_seq are copied
+	fork, err := s.Fork(ctx, id, 7, js(`"new"`))
 	must(t, err)
 	equal(t, string(fork.Input), `"new"`)
-	equal(t, history(t, s, fork.ID), "[0:step_completed 2:step_intent 3:step_completed]")
+	equal(t, history(t, s, fork.ID),
+		"[0:step_completed 1:step_completed 2:step_completed 3:signal_received 6:step_completed]")
 	status(t, s, fork.ID, StatusQueued)
 	same, err := s.Fork(ctx, id, 0, nil)
 	must(t, err)
@@ -458,19 +498,20 @@ func TestRetriedChildAfterReset(t *testing.T) {
 	s := newStore(t)
 	parent := running(t, s)
 	id := parent.Run.ID
-	old, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", NewRun{Workflow: "kid"})
+	old, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", "", NewRun{Workflow: "kid"})
 	must(t, err)
-	must(t, s.Cancel(ctx, old.ID))
-	must(t, s.Finish(ctx, id, parent.Epoch, StatusDead, nil, nil))
+	must(t, cancel(s, old.ID))
+	_, err = s.Finish(ctx, id, parent.Epoch, Result{Status: StatusDead, FailedSeqs: []int{0}, NextSeq: 1})
+	must(t, err)
 	sql(t, s, `UPDATE runs SET status = 'dead' WHERE id = $1`, old.ID) // as a retryable child
-	must(t, s.Retry(ctx, id))
+	must(t, retry(s, id))
 	parent = claimOne(t, s)
 	equal(t, len(parent.Events), 0)
-	_, err = s.StartChild(ctx, id, parent.Epoch, 0, "c", NewRun{Workflow: "kid2"})
+	_, err = s.StartChild(ctx, id, parent.Epoch, 0, "c", "", NewRun{Workflow: "kid2"})
 	must(t, err)
 
-	must(t, s.Retry(ctx, old.ID))
+	must(t, retry(s, old.ID))
 	k := claim(t, s, "kid", 1)[0]
-	must(t, s.Finish(ctx, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil))
+	must(t, finish(s, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil))
 	equal(t, history(t, s, id), "[0:child_started]")
 }

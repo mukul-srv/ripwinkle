@@ -137,7 +137,7 @@ func TestConcurrencyLimits(t *testing.T) {
 						}
 						for _, k := range tasks {
 							time.Sleep(2 * time.Millisecond)
-							allow(t, s.Finish(ctx, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil))
+							allow(t, finish(s, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil))
 							mu.Lock()
 							finished++
 							mu.Unlock()
@@ -187,7 +187,7 @@ func TestNoLostWakeupOnSignal(t *testing.T) {
 			t.Fatalf("iteration %d: the wake-up was lost", i)
 		}
 		equal(t, summary(tasks[0].Events), "[0:signal_waiting 0:signal_received]")
-		must(t, s.Finish(ctx, id, tasks[0].Epoch, StatusSucceeded, nil, nil))
+		must(t, finish(s, id, tasks[0].Epoch, StatusSucceeded, nil, nil))
 	}
 }
 
@@ -197,19 +197,19 @@ func TestNoLostWakeupOnChild(t *testing.T) {
 	for i := range 100 {
 		parent := running(t, s)
 		id := parent.Run.ID
-		_, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", NewRun{Workflow: "kid"})
+		_, err := s.StartChild(ctx, id, parent.Epoch, 0, "c", "", NewRun{Workflow: "kid"})
 		must(t, err)
 		child := claim(t, s, "kid", 1)[0]
 		together(
 			func() { allow(t, s.Suspend(ctx, id, parent.Epoch, nil)) },
-			func() { allow(t, s.Finish(ctx, child.Run.ID, child.Epoch, StatusSucceeded, nil, nil)) },
+			func() { allow(t, finish(s, child.Run.ID, child.Epoch, StatusSucceeded, nil, nil)) },
 		)
 		tasks := claim(t, s, "wf", 1)
 		if len(tasks) != 1 {
 			t.Fatalf("iteration %d: the wake-up was lost", i)
 		}
 		equal(t, summary(tasks[0].Events), "[0:child_started 0:child_done]")
-		must(t, s.Finish(ctx, id, tasks[0].Epoch, StatusSucceeded, nil, nil))
+		must(t, finish(s, id, tasks[0].Epoch, StatusSucceeded, nil, nil))
 	}
 }
 
@@ -217,7 +217,7 @@ func TestParentAndChildEndingTogether(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	start := func(parent Task, seq int, workflow string) *Run {
-		r, err := s.StartChild(ctx, parent.Run.ID, parent.Epoch, seq, "c", NewRun{Workflow: workflow})
+		r, err := s.StartChild(ctx, parent.Run.ID, parent.Epoch, seq, "c", "", NewRun{Workflow: workflow})
 		must(t, err)
 		return r
 	}
@@ -229,16 +229,16 @@ func TestParentAndChildEndingTogether(t *testing.T) {
 		c := start(parent, 2, "later")
 		grandchild := start(kids[0], 0, "later")
 
-		finish := func(k Task) func() {
+		finishing := func(k Task) func() {
 			return func() {
-				allow(t, s.Finish(ctx, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil), ErrStaleLease)
+				allow(t, finish(s, k.Run.ID, k.Epoch, StatusSucceeded, nil, nil), ErrStaleLease)
 			}
 		}
-		cancel := func(run string) func() {
-			return func() { allow(t, s.Cancel(ctx, run), ErrInvalidState) }
+		cancelling := func(run string) func() {
+			return func() { allow(t, cancel(s, run), ErrInvalidState) }
 		}
 		parentOps := []func(){
-			func() { allow(t, s.Finish(ctx, id, parent.Epoch, StatusSucceeded, nil, nil), ErrStaleLease) },
+			func() { allow(t, finish(s, id, parent.Epoch, StatusSucceeded, nil, nil), ErrStaleLease) },
 			func() { allow(t, s.Suspend(ctx, id, parent.Epoch, nil), ErrStaleLease) },
 			func() {
 				overdue(t, s, id)
@@ -246,11 +246,11 @@ func TestParentAndChildEndingTogether(t *testing.T) {
 				allow(t, err)
 			},
 		}
-		together(finish(kids[0]), finish(kids[1]), cancel(c.ID), cancel(grandchild.ID), cancel(kids[0].Run.ID),
-			parentOps[i%len(parentOps)], cancel(id))
+		together(finishing(kids[0]), finishing(kids[1]), cancelling(c.ID), cancelling(grandchild.ID), cancelling(kids[0].Run.ID),
+			parentOps[i%len(parentOps)], cancelling(id))
 
 		// whatever won, the parent knows about every child that ended
-		allow(t, s.Cancel(ctx, kids[0].Run.ID), ErrInvalidState)
+		allow(t, cancel(s, kids[0].Run.ID), ErrInvalidState)
 		done := map[int]bool{}
 		evs, err := s.LiveHistory(ctx, id)
 		must(t, err)
@@ -277,8 +277,9 @@ func TestRandomOperations(t *testing.T) {
 	s := newStore(t)
 	seed := uint64(time.Now().UnixNano())
 	t.Logf("seed %d", seed)
-	maxRunning, perKey := 5, 2
-	must(t, s.SetQueue(ctx, Queue{Name: "default", MaxRunning: &maxRunning, MaxRunningPerKey: &perKey}))
+	maxRunning, perKey, rate := 5, 2, 10000.0
+	must(t, s.SetQueue(ctx, Queue{Name: "default", MaxRunning: &maxRunning, MaxRunningPerKey: &perKey,
+		StartsPerSecond: &rate}))
 	stop := watchLimits(t, s, "default")
 
 	var mu sync.Mutex
@@ -298,14 +299,14 @@ func TestRandomOperations(t *testing.T) {
 			}
 			return held[len(held)-1-rng.IntN(min(len(held), 8))], true
 		}
-		races := []error{ErrStaleLease, ErrInvalidState}
+		races := []error{ErrStaleLease, ErrInvalidState, ErrCompensated, ErrDeadlinePassed, ErrNotFound}
 		for range 250 {
 			if t.Failed() {
 				return
 			}
 			k, ok := anyTask()
-			op := rng.IntN(20)
-			if !ok && op >= 6 && op <= 13 {
+			op := rng.IntN(25)
+			if !ok && (op >= 6 && op <= 13 || op == 20 || op == 21) {
 				op = 0
 			}
 			var err error
@@ -327,16 +328,20 @@ func TestRandomOperations(t *testing.T) {
 				err = s.Signal(ctx, anyID(), pick([]string{"x", "y"}), nil, "")
 			case 6, 7, 8:
 				typ := pick([]string{"step_completed", "step_failed", "step_attempt_failed", "step_intent",
-					"sleep_started", "signal_waiting"})
+					"sleep_started", "signal_waiting", "marker", "unwind_started"})
 				name, data := pick([]string{"x", "y"}), fmt.Sprintf(`{"attempt":%d}`, rng.IntN(2))
-				if typ == "sleep_started" {
+				switch typ {
+				case "sleep_started":
 					data = `{"delay_ms":0}`
+				case "step_intent":
+					data = fmt.Sprintf(`{"attempt":%d,"undo":%t}`, rng.IntN(2), rng.IntN(4) == 0)
 				}
 				_, err = appendEv(s, k, rng.IntN(6), typ, name, data)
 			case 9:
 				var child *Run
-				child, err = s.StartChild(ctx, k.Run.ID, k.Epoch, rng.IntN(6), "x",
-					NewRun{Workflow: "wf", ConcurrencyKey: pick([]string{"", "a"})})
+				child, err = s.StartChild(ctx, k.Run.ID, k.Epoch, rng.IntN(6), "x", "",
+					NewRun{Workflow: "wf", ConcurrencyKey: pick([]string{"", "a"}),
+						Detached: rng.IntN(4) == 0})
 				if err == nil {
 					remember(child.ID)
 				}
@@ -349,23 +354,27 @@ func TestRandomOperations(t *testing.T) {
 				err = s.Suspend(ctx, k.Run.ID, k.Epoch, wake)
 			case 11:
 				st := pick([]string{StatusSucceeded, StatusDead, StatusBlocked, StatusCancelled})
-				err = s.Finish(ctx, k.Run.ID, k.Epoch, st, nil, js(fmt.Sprintf(`{"seq":%d}`, rng.IntN(6))))
+				res := Result{Status: st, Error: js(fmt.Sprintf(`{"seq":%d}`, rng.IntN(6)))}
+				if rng.IntN(2) == 0 {
+					res.FailedSeqs, res.NextSeq = []int{rng.IntN(3)}, 3+rng.IntN(3)
+				}
+				_, err = s.Finish(ctx, k.Run.ID, k.Epoch, res)
 			case 12:
 				err = s.Release(ctx, k.Run.ID, k.Epoch)
 			case 13: // I3: an old epoch is always refused
 				old := Task{Run: k.Run, Epoch: k.Epoch - 1}
 				_, errAppend := appendEv(s, old, rng.IntN(6), "step_completed", "x", `{}`)
 				for _, got := range []error{errAppend, s.Suspend(ctx, k.Run.ID, old.Epoch, nil),
-					s.Finish(ctx, k.Run.ID, old.Epoch, StatusSucceeded, nil, nil), s.Release(ctx, k.Run.ID, old.Epoch)} {
-					if !errors.Is(got, ErrStaleLease) {
+					finish(s, k.Run.ID, old.Epoch, StatusSucceeded, nil, nil), s.Release(ctx, k.Run.ID, old.Epoch)} {
+					if !errors.Is(got, ErrStaleLease) && !errors.Is(got, ErrNotFound) { // or pruned
 						t.Errorf("old epoch: %v", got)
 					}
 				}
 				_, _, err = s.Heartbeat(ctx, "w", []Lease{{k.Run.ID, k.Epoch}})
 			case 14:
-				err = s.Cancel(ctx, anyID())
+				_, err = s.Cancel(ctx, anyID(), rng.IntN(4) == 0)
 			case 15:
-				err = s.Retry(ctx, anyID())
+				err = s.Retry(ctx, anyID(), time.Duration(rng.IntN(2))*time.Hour)
 			case 16:
 				var fork *Run
 				fork, err = s.Fork(ctx, anyID(), rng.IntN(7), nil)
@@ -384,6 +393,31 @@ func TestRandomOperations(t *testing.T) {
 				if err == nil {
 					_, err = s.ReapDeadlines(ctx)
 				}
+			case 20: // continue as new
+				var next *Run
+				next, err = s.Finish(ctx, k.Run.ID, k.Epoch, Result{Status: StatusContinued})
+				if next != nil {
+					remember(next.ID)
+				}
+			case 21: // an old chain ID
+				err = s.Signal(ctx, k.Run.ID, "x", nil, pick([]string{"", "k"}))
+				races := append(races, ErrIdempotencyConflict)
+				allow(t, err, races...)
+				err = nil
+			case 22: // lost claims
+				_, err = s.pool.Exec(ctx, `UPDATE runs SET claimed_at = now() - interval '1 minute'
+					WHERE id = $1`, anyID())
+				if err == nil {
+					_, _, err = s.Heartbeat(ctx, "w", nil)
+				}
+			case 23:
+				_, err = s.pool.Exec(ctx, `UPDATE runs SET finished_at = now() - interval '90 days'
+					WHERE id = $1 AND finished_at IS NOT NULL`, anyID())
+				if err == nil {
+					_, err = s.Prune(ctx)
+				}
+			case 24:
+				_, err = s.GetRun(ctx, anyID())
 			}
 			allow(t, err, races...)
 		}
@@ -402,10 +436,13 @@ func TestRandomOperations(t *testing.T) {
 
 	for _, id := range ids {
 		evs, err := s.LiveHistory(ctx, id)
+		if errors.Is(err, ErrNotFound) {
+			continue // pruned
+		}
 		must(t, err)
 		terminals := map[int]int{}
 		for _, e := range evs {
-			if terminal(e.Type) {
+			if e.Seq != nil && terminal(e.Type) {
 				if terminals[*e.Seq]++; terminals[*e.Seq] > 1 { // I2
 					t.Errorf("I2: run %s position %d has two live terminal events: %s", id, *e.Seq, summary(evs))
 				}
@@ -421,10 +458,16 @@ func TestRandomOperations(t *testing.T) {
 		FROM events) e WHERE epoch < prev`), 0)
 	// an ended child has reported to every parent position that still waits for it
 	equal(t, count(`SELECT count(*) FROM runs c JOIN events s ON s.run_id = c.parent_id AND s.seq = c.parent_seq
-		AND s.type = 'child_started' AND s.data->>'child_run_id' = c.id
+		AND s.type = 'child_started' AND s.data->>'child_run_id' = coalesce(c.first_id, c.id)
 		WHERE c.status IN ('succeeded','dead','cancelled')
 		AND NOT EXISTS (SELECT 1 FROM events d WHERE d.run_id = s.run_id AND d.seq = s.seq
 			AND d.type = 'child_done' AND d.id > s.id)
 		AND NOT EXISTS (SELECT 1 FROM events r WHERE r.run_id = s.run_id AND r.type = 'reset' AND r.id > s.id
 			AND (r.data->>'from_seq')::int <= s.seq)`), 0)
+	// a chain has one newest run
+	equal(t, count(`SELECT count(*) FROM (SELECT coalesce(first_id, id) FROM runs WHERE status <> 'continued'
+		GROUP BY 1 HAVING count(*) > 1) x`), 0)
+	// a pending cancel or deadline is never left asleep
+	equal(t, count(`SELECT count(*) FROM runs WHERE status IN ('queued','waiting')
+		AND cancel_reason IS NOT NULL AND unwind_at IS NULL AND run_at > clock_timestamp()`), 0)
 }

@@ -21,7 +21,7 @@ const queueCols = `name, max_running, max_running_per_key, max_depth, starts_per
 func (s *Store) SetQueue(ctx context.Context, q Queue) error {
 	bad := func(p *int) bool { return p != nil && *p <= 0 }
 	if q.Name == "" || bad(q.MaxRunning) || bad(q.MaxRunningPerKey) || bad(q.MaxDepth) ||
-		(q.StartsPerSecond != nil && *q.StartsPerSecond <= 0) {
+		(q.StartsPerSecond != nil && !(*q.StartsPerSecond > 0 && *q.StartsPerSecond <= 1e9)) {
 		return fmt.Errorf("%w: queue", ErrInvalid)
 	}
 	_, err := s.pool.Exec(ctx, `INSERT INTO queues (`+queueCols+`) VALUES ($1, $2, $3, $4, $5, $6)

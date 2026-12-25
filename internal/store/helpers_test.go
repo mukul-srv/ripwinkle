@@ -145,7 +145,7 @@ func overdue(t testing.TB, s *Store, id string) {
 }
 
 func appendEv(s *Store, task Task, seq int, typ, name, data string) (*Event, error) {
-	evs, err := s.AppendEvents(ctx, task.Run.ID, task.Epoch, []NewEvent{{seq, typ, name, js(data)}})
+	evs, err := s.AppendEvents(ctx, task.Run.ID, task.Epoch, []NewEvent{{seq, typ, name, js(data), ""}})
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +159,18 @@ func add(t testing.TB, s *Store, task Task, seq int, typ, name, data string) *Ev
 	return e
 }
 
+func finish(s *Store, id string, epoch int64, status string, output, errData json.RawMessage) error {
+	_, err := s.Finish(ctx, id, epoch, Result{Status: status, Output: output, Error: errData})
+	return err
+}
+
+func cancel(s *Store, id string) error {
+	_, err := s.Cancel(ctx, id, false)
+	return err
+}
+
+func retry(s *Store, id string) error { return s.Retry(ctx, id, 0) }
+
 // history is the live history as "seq:type" strings.
 func history(t testing.TB, s *Store, id string) string {
 	t.Helper()
@@ -170,6 +182,10 @@ func history(t testing.TB, s *Store, id string) string {
 func summary(evs []*Event) string {
 	out := []string{}
 	for _, e := range evs {
+		if e.Seq == nil {
+			out = append(out, e.Type)
+			continue
+		}
 		out = append(out, fmt.Sprintf("%d:%s", *e.Seq, e.Type))
 	}
 	return fmt.Sprint(out)
