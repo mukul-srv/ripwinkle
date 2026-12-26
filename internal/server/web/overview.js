@@ -161,7 +161,7 @@ function fitQueues(cards) {
   // the height of the layout: a card that still rises does not count
   if (cards.offsetHeight > area.clientHeight + 1) {
     const card = cards.firstElementChild.offsetHeight;
-    const gap = parseFloat(getComputedStyle(cards).rowGap);
+    const gap = Number.parseFloat(getComputedStyle(cards).rowGap);
     const n = Math.max(1, Math.floor((area.clientHeight + gap) / (card + gap)));
     cards.style.gridAutoRows = `${Math.max(card, (area.clientHeight - (n - 1) * gap) / n)}px`;
   }

@@ -872,6 +872,7 @@ test('the theme can be changed without storage', async ({ page }) => {
   await page.goto('/');
   await theme(page).click();
   await expect.poll(() => ground(page)).toBe(LIGHT);
+  await expect(theme(page)).toHaveAttribute('aria-pressed', 'true');
 });
 
 // spy notes what is animated from a script.

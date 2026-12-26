@@ -52,7 +52,7 @@ export function ghost(el) {
 
 const ITEMS = '.pass, li, tr';
 const VALUES = '.num, dd, .badge, .pass h2 > span, .facts3 b, .results b, .split3 b, .people b, .count, .need .title';
-const AGES = /\d+ (ms|s|min|h|d)\b/g; // an age that grew is not news
+const AGES = /(?<!\d)\d+ (ms|s|min|h|d)\b/g; // an age that grew is not news
 
 function parts(root) {
   const items = new Map();
@@ -89,7 +89,7 @@ export function changed(old, fresh) {
 export function enter(chart) {
   for (const bar of chart.querySelectorAll('.plot .bar:not(.undo)')) {
     animate(bar, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
-      ENTER / 2, (parseFloat(bar.getAttribute('x')) / 100) * (ENTER / 2) || 0);
+      ENTER / 2, (Number.parseFloat(bar.getAttribute('x')) / 100) * (ENTER / 2) || 0);
   }
   const undo = [...chart.querySelectorAll('.plot .bar.undo')];
   undo.forEach((bar, i) => animate(bar, [{ opacity: 0, translate: '0 -6px' }, { opacity: 1, translate: '0 0' }],

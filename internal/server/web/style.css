@@ -115,7 +115,7 @@ dt { color: var(--text-2); }
 /* log in and dialogs */
 .login { max-width: 26rem; width: 100%; margin: 8vh auto 0; --n: 76px; }
 .login h1 { margin-bottom: 22px; }
-dialog { border: 0; border-radius: 30px; padding: 26px; max-width: min(30rem, calc(100vw - 24px)); background: var(--surface); color: var(--text); margin: auto; border: 3px solid var(--text); }
+dialog { border-radius: 30px; padding: 26px; max-width: min(30rem, calc(100vw - 24px)); background: var(--surface); color: var(--text); margin: auto; border: 3px solid var(--text); }
 dialog::backdrop { background: #0009; }
 dialog p { font-size: 1.15rem; font-weight: 700; margin-bottom: 18px; }
 dialog .row { justify-content: end; margin-top: 16px; }
