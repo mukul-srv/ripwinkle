@@ -11,6 +11,16 @@
   }
   // some touch browsers show :active only when a touch listener exists
   document.addEventListener('touchstart', () => {}, { passive: true });
+  // viewTransition animates update where the browser can, else runs it at once
+  // and returns nothing.
+  window.viewTransition = (update) => {
+    // WebKit crashes on a transition that changes this dashboard in a narrow window
+    if (!document.startViewTransition || navigator.vendor === 'Apple Computer, Inc.' ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) return void update();
+    const transition = document.startViewTransition(update);
+    transition.ready.catch(() => {}); // skipped: the update is made all the same
+    return transition;
+  };
   document.addEventListener('DOMContentLoaded', () => {
     const button = document.getElementById('theme');
     const mark = () => {
@@ -28,11 +38,11 @@
       }
     };
     button.addEventListener('click', () => {
-      if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return swap();
       root.classList.add('theming');
-      const transition = document.startViewTransition(swap);
-      transition.ready.catch(() => {}); // skipped: the theme is swapped all the same
-      transition.finished.finally(() => root.classList.remove('theming'));
+      const done = () => root.classList.remove('theming');
+      const transition = window.viewTransition(swap);
+      if (transition) transition.finished.finally(done);
+      else done();
     });
     mark();
   });

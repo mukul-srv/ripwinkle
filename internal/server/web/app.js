@@ -70,14 +70,8 @@ async function show() {
     main.dataset.at = current;
     main.querySelector('h1').focus();
   };
-  if (document.startViewTransition && moves()) {
-    view = null; // the page being left is not refreshed meanwhile
-    const transition = document.startViewTransition(draw);
-    transition.ready.catch(() => {}); // skipped: the page is drawn all the same
-    await transition.updateCallbackDone;
-  } else {
-    draw();
-  }
+  view = null; // the page being left is not refreshed meanwhile
+  await window.viewTransition(draw)?.updateCallbackDone;
   if (n !== route.n) return;
   last = Date.now();
   await refresh();
