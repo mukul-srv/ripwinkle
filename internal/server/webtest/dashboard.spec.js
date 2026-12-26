@@ -468,6 +468,33 @@ test('only runs that are alike share a ticket, and each stays one step away', as
   await expect(group.locator('summary')).toBeFocused();
 });
 
+test('a ticket with the focus stays when the window gets smaller', async ({ page }) => {
+  for (let i = 0; i < 8; i++) {
+    await call('/v1/runs', 'POST', { workflow: 'kept' + i });
+    const { run, epoch } = await claim('kept' + i);
+    await call(`/v1/worker/runs/${run.id}/finish`, 'POST', { epoch, status: 'dead', error: { code: 'e', message: 'kept ' + i } }, TOKENS.worker);
+  }
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  // the workflows without a worker of other tests would take the room
+  await page.route('**/v1/overview', (route) => route.fulfill({
+    json: { queues: [{ queue: 'default', runs: { dead: 8 }, waiting_for_signal: 0 }], ended: [], unserved: [], outbox: 0 },
+  }));
+  await logIn(page);
+  const shown = page.locator('.tickets > li:not([hidden])');
+  await expect(shown.nth(3)).toBeVisible();
+  const before = await shown.count();
+  const last = shown.nth(before - 1).locator('.stub');
+  const name = await last.textContent();
+  await last.focus();
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await page.waitForResponse('**/v1/overview'); // a refresh fits the panel again
+  await expect(page.locator('.stub:focus')).toBeVisible();
+  expect((await page.locator('.stub:focus').textContent()).slice(0, 5)).toBe(name.slice(0, 5));
+  // without the focus it gives way
+  await page.getByRole('link', { name: /^View \d+ stopped runs$/ }).focus();
+  await expect.poll(() => shown.count()).toBeLessThan(before);
+});
+
 // stubbed serves an overview of n queues that differ only by what is given.
 async function stubbed(page, n, runs = { running: 1 }) {
   await page.unroute('**/v1/overview');

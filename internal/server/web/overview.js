@@ -133,8 +133,8 @@ function needsAction({ queues, unserved, outbox }, stuck) {
 const overflows = (area) => area.scrollHeight > area.clientHeight + 1;
 const say = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 
-// fitNeed hides trailing tickets, which the link below has, and then ends the
-// panel on the last whole row.
+// fitNeed hides trailing tickets, which the link below has, but never the one
+// with the focus, and then ends the panel on the last whole row.
 function fitNeed(area) {
   if (!area) return;
   const at = area.scrollTop;
@@ -144,7 +144,8 @@ function fitNeed(area) {
   const tickets = [...area.querySelectorAll('.tickets > li')];
   for (const li of tickets) li.hidden = false;
   if (area.querySelector('details[open]')) return; // an open ticket is read by scrolling
-  for (let i = tickets.length - 1; i > 0 && overflows(area); i--) tickets[i].hidden = true;
+  const keep = Math.max(0, tickets.findIndex((li) => li.contains(document.activeElement)));
+  for (let i = tickets.length - 1; i > keep && overflows(area); i--) tickets[i].hidden = true;
   if (!overflows(area)) return;
   say(note, '\u2193'); // takes its line before the rows are measured
   const top = area.getBoundingClientRect().top - area.scrollTop;
@@ -340,7 +341,7 @@ export function overviewPage() {
   const here = alive();
   const box = h('div', { class: 'overview' }, loading());
   main.replaceChildren(heading('Overview', { class: 'vh' }), box);
-  const resized = new ResizeObserver(() => fit(box));
+  const resized = new ResizeObserver(() => (here() ? fit(box) : resized.disconnect()));
   resized.observe(box);
   box.addEventListener('toggle', () => fit(box), true);
   box.addEventListener('scroll', () => follow(box), true);
