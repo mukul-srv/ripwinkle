@@ -3,7 +3,7 @@
 
 import { api, canWrite, newKey, rounded } from './api.js';
 import {
-  act, alive, command, h, heading, jsonText, loading, main, payload, runLink, say, serial, sync, when,
+  act, alive, ask, command, h, heading, jsonText, loading, main, panel, payload, runLink, say, serial, sync, when,
 } from './dom.js';
 
 const INEXACT = 'A schedule has a number this browser cannot keep exactly. Change schedules with another client.';
@@ -30,7 +30,7 @@ const put = (name, { cron, workflow, queue, overlap, paused }, input) => api(pat
 
 export function schedulesPage() {
   const here = alive();
-  const box = h('div', {}, loading());
+  const box = panel('Schedules', { class: 'grid' }, loading());
   const keys = new Map(); // of runs not yet known to be started, by request
 
   const name = h('input', { required: true, autocomplete: 'off' });
@@ -65,7 +65,7 @@ export function schedulesPage() {
         const text = jsonText(input);
         const id = name.value;
         if (!editing && (await api('/v1/schedules')).schedules.some((s) => s.name === id) &&
-          !confirm(`Schedule ${id} exists. Replace it?`)) return;
+          !(await ask(`Schedule ${id} exists. Replace it?`, 'Replace'))) return;
         await put(id, {
           cron: cron.value, workflow: workflow.value, queue: queue.value || undefined, overlap: overlap.value,
           paused: editing ? undefined : paused.checked,
@@ -109,7 +109,7 @@ export function schedulesPage() {
       }, sc.paused ? 'Resume' : 'Pause'),
       button('Run now', 'run ' + id, async () => {
         const fresh = await find(id);
-        if (!confirm(`Start a run of ${fresh.workflow} on queue ${fresh.queue} now? ${SKIP_NOTE}`)) return;
+        if (!(await ask(`Start a run of ${fresh.workflow} on queue ${fresh.queue} now? ${SKIP_NOTE}`, 'Start run'))) return;
         const request = `"workflow":${JSON.stringify(fresh.workflow)},"queue":${JSON.stringify(fresh.queue)},"input":${JSON.stringify(fresh.input)}`;
         const key = keys.get(request) || newKey(); // kept after a failure: trying again cannot start two
         keys.set(request, key);
@@ -118,13 +118,14 @@ export function schedulesPage() {
         if (here()) say(`Started run ${run.id}.`);
       }),
       button('Delete', 'delete ' + id, async () => {
-        if (confirm(`Delete schedule ${id}? Its runs stay.`)) await api(path(id), 'DELETE');
+        if (await ask(`Delete schedule ${id}? Its runs stay.`, 'Delete schedule')) await api(path(id), 'DELETE');
       }));
   }
 
   function card(sc) {
     const row = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
-    return h('div', { class: 'card' }, h('h2', {}, sc.name, sc.paused && [' ', h('span', { class: 'badge waiting' }, 'paused')]),
+    return h('div', { class: `tk filled ${sc.paused ? 'paused' : 'running'}` },
+      h('h2', {}, sc.name, sc.paused && [' ', h('span', { class: 'badge waiting' }, 'paused')]),
       h('dl', {}, row('Cron', sc.cron), row('Workflow', sc.workflow), row('Queue', sc.queue), row('Overlap', sc.overlap),
         row('Next time', sc.paused ? 'none while paused' : when(sc.next_at)),
         row('Last run', sc.last_run_id ? runLink(sc.last_run_id) : 'none')),
@@ -136,14 +137,14 @@ export function schedulesPage() {
     `-H "Content-Type: application/json"${sessionStorage.getItem('token') ? ' -H "Authorization: Bearer $TOKEN"' : ''} ` +
     `-d '{"cron":"@every 1h","workflow":"NAME","input":null,"overlap":"skip"}'`;
 
-  main.replaceChildren(heading('Schedules'), canWrite() ? editor : '',
-    canWrite() ? h('p', { class: 'muted' }, SKIP_NOTE) : '', box);
+  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Schedules'), canWrite() ? editor : '',
+    canWrite() ? h('p', { class: 'muted' }, SKIP_NOTE) : ''), box);
   return {
     refresh: serial(async () => {
       const { schedules } = await api('/v1/schedules');
       if (!here()) return;
       sync(box, schedules.length ? schedules.map((sc) => ['schedule ' + sc.name, JSON.stringify(sc), () => card(sc)])
-        : [['empty', '', () => h('div', {}, h('p', {}, 'No schedules yet. Create one with:'), command(createCommand()))]]);
+        : [['empty', '', () => h('div', { class: 'sheet' }, h('p', {}, 'No schedules yet. Create one with:'), command(createCommand()))]]);
     }),
   };
 }

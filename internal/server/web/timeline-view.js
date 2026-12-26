@@ -7,8 +7,8 @@ import { badge, h, payload, pretty, runHash, runLink, sync, when } from './dom.j
 import { build, length, pick, scale } from './timeline.js';
 
 const PAGE = 500; // rows
-const ROW = 22;
-const HEAD = 34; // of the chart, for worker names and fold lengths
+const ROW = 36;
+const HEAD = 40; // of the chart, for worker names and fold lengths
 const KINDS = {
   queue: 'queue wait', attempt: 'attempt', retry: 'retry delay', sleep: 'sleep', signal: 'signal wait',
   gateway: 'gateway call', child: 'child run', undo: 'compensation',
@@ -28,6 +28,15 @@ const percent = (n) => `${(n * 100).toFixed(3)}%`;
 const title = (text) => svg('title', {}, document.createTextNode(text));
 const text = (value, attrs) => svg('text', attrs, document.createTextNode(value));
 const label = (row) => (row.seq == null ? row.name : `${row.seq}. ${row.name}`);
+// tear is the torn edge of the pass of a worker that crashed (to -1, into the
+// left side of it) or that took over (to 1).
+function tear(at, to, height) {
+  const teeth = Math.ceil((height - 14) / 12);
+  const points = Array.from({ length: teeth + 1 }, (_, i) => `L${to * (i % 2 ? 10 : 3)} ${Math.min(height - 14, i * 12)}`);
+  return svg('svg', { x: percent(at), y: 14, width: 1, height: height - 14, class: 'tear' },
+    svg('path', { d: `M0 0 ${points.join(' ')} L0 ${height - 14}` }));
+}
+
 // an attempt that a retry delay follows, or that ended its step badly, failed
 const failed = (row, i) => ['attempt', 'undo', 'gateway'].includes(row.segments[i].kind) &&
   (row.segments[i + 1]?.kind === 'retry' || (i === row.segments.length - 1 && row.state === 'failed'));
@@ -37,8 +46,10 @@ function chart(t, rows, select) {
   const drawn = rows.filter((r) => r.segments.length);
   const height = HEAD + drawn.length * ROW;
   const span = (from, to, min) => ({ x: percent(from), width: percent(Math.max(to - from, min)) });
-  const names = svg('svg', { width: '24%', height });
-  const plot = svg('svg', { x: '25%', width: '74%', height, class: 'plot' });
+  // a phone gives the names more room and keeps the claim labels short
+  const narrow = matchMedia('(max-width: 600px)').matches;
+  const names = svg('svg', { width: narrow ? '35%' : '24%', height });
+  const plot = svg('svg', { x: narrow ? '36%' : '25%', width: narrow ? '63%' : '74%', height, class: 'plot' });
   for (const [i, claim] of t.claims.entries()) {
     const from = x(claim.from);
     const to = x(claim.to);
@@ -46,12 +57,14 @@ function chart(t, rows, select) {
       svg('rect', { ...span(from, to, 0.004), y: 14, height: height - 14, class: i % 2 ? 'band odd' : 'band' },
         title(`${claim.worker}, epoch ${claim.epoch}${claim.crashed ? ', crashed' : ''}${claim.approximate ? ', end is approximate' : ''}`)),
       svg('line', { x1: percent(to), x2: percent(to), y1: 14, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
-      text(claim.crashed ? `${claim.worker} (crashed)` : claim.worker, { x: percent(from), y: 27 })));
+      claim.crashed && tear(to, -1, height),
+      t.claims[i - 1]?.crashed && tear(from, 1, height),
+      text(claim.crashed ? (narrow ? 'crashed' : `${claim.worker} (crashed)`) : claim.worker, { x: percent(from), dx: 14, y: 31 })));
   }
   for (const fold of folds) {
     plot.append(svg('g', { class: 'fold' },
       svg('rect', { ...span(fold.x0, fold.x1, 0), y: 14, height: height - 14 }, title(`${length(fold.ms)} idle, folded`)),
-      text(length(fold.ms), { x: percent((fold.x0 + fold.x1) / 2), y: 11, 'text-anchor': 'middle' })));
+      text(length(fold.ms), { x: percent((fold.x0 + fold.x1) / 2), y: 12, 'text-anchor': 'middle' })));
   }
   let unwinding = false;
   drawn.forEach((row, n) => {
@@ -63,10 +76,10 @@ function chart(t, rows, select) {
     }
     const pickRow = () => select(row.id);
     names.append(svg('g', { class: 'pick', onclick: pickRow },
-      text((row.undo ? 'undo ' : '') + label(row), { x: 0, y: y + 15 })));
+      text((row.undo ? 'undo ' : '') + label(row), { x: 0, y: y + 23 })));
     row.segments.forEach((s, i) => {
       const bar = svg('rect', {
-        ...span(x(s.from), x(s.to), 0.004), y: y + 4, height: ROW - 8,
+        ...span(x(s.from), x(s.to), 0.008), y: y + 4, height: ROW - 8, rx: 9,
         class: `bar ${s.kind}${failed(row, i) ? ' failed' : ''}${s.open ? ' open' : ''}`,
       }, title(`${label(row)}: ${KINDS[s.kind]} ${s.open ? 'not over yet' : length(s.to - s.from)}`));
       const child = s.kind === 'child' && row.events[0].data?.child_run_id;
@@ -77,7 +90,7 @@ function chart(t, rows, select) {
   });
   return h('div', { class: 'chart', 'aria-hidden': 'true' },
     svg('svg', { width: '100%', height }, names, plot),
-    h('div', { class: 'row muted' }, Object.entries(KINDS).map(([kind, name]) => h('span', {},
+    h('div', { class: 'row muted legend' }, Object.entries(KINDS).map(([kind, name]) => h('span', {},
       svg('svg', { width: 10, height: 10, class: 'plot' }, svg('rect', { width: 10, height: 10, class: 'bar ' + kind })), ' ' + name))));
 }
 
@@ -155,13 +168,14 @@ function stepRow(runID, row, forkFrom, select) {
 }
 
 // timelineView draws into box. draw returns the rows, for the open waits.
-export function timelineView(runID, box, forkFrom) {
+export function timelineView(runID, chartBox, box, forkFrom) {
   let limit = PAGE;
   let state = null;
   const picture = h('div', {});
   const list = h('div', {});
   const more = h('p', {});
-  box.append(picture, list, more);
+  chartBox.append(picture);
+  box.append(list, more);
 
   function select(id) {
     const target = list.querySelector(`details[data-key="row ${id}"]`);

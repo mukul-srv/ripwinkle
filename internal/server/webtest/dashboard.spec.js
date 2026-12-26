@@ -155,12 +155,12 @@ test('a bulk action skips a run that changed meanwhile', async ({ page }) => {
     }
     await route.continue();
   });
-  page.on('dialog', (d) => d.accept());
   await logIn(page);
   await go(page, '#/runs?workflow=many');
   await expect(rows(page)).toHaveCount(3);
   await page.getByLabel('Select page').check();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel runs' }).click();
   await expect(page.locator('#main')).toContainText('Cancel finished: 2 done, 1 skipped, 0 failed.');
   expect((await json('/v1/runs?workflow=many&status=cancelled')).runs).toHaveLength(2);
 });
@@ -210,11 +210,11 @@ test('the page recovers when the server restarts', async ({ page, server }) => {
   await expect(page.getByRole('alert')).toHaveText('');
 });
 
-test('no page scrolls sideways at 400 px', async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
+test('no page scrolls sideways at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
   await logIn(page);
   await visit(page, async (hash) => {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(400);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(390);
   });
 });
 
@@ -248,8 +248,11 @@ test('the keyboard alone does the work', async ({ page, browserName }) => {
   await page.keyboard.press('Enter');
   await expect(heading(page, 'Run')).toBeVisible();
   await expect(page.locator('#main dl')).toContainText('typed');
-  page.on('dialog', (d) => d.accept());
   await tabTo(page.getByRole('button', { name: 'Cancel', exact: true }));
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Go back' })).toBeFocused();
+  await tabTo(dialog.getByRole('button', { name: 'Cancel run' }));
   await page.keyboard.press('Enter');
   await expect(page.locator('#main dl')).toContainText('cancelled');
   // the button is gone: focus must not fall out of the page
@@ -321,4 +324,63 @@ test('a long history shows the latest rows first', async ({ page }) => {
   await expect(summaries.first()).toContainText('100. now');
   await page.getByRole('button', { name: 'Show 100 more of 100 hidden rows' }).click();
   await expect(summaries).toHaveCount(600);
+});
+
+const SCREENS = [{ width: 1440, height: 900 }, { width: 1280, height: 720 }];
+// how far the page, and the part under the menu, are taller than the window
+const overflow = (page) => page.evaluate(() => {
+  const main = document.getElementById('main');
+  window.scrollTo(0, 1e6);
+  return { page: document.documentElement.scrollHeight - innerHeight, main: main.scrollHeight - main.clientHeight, at: scrollY };
+});
+
+test('no page scrolls on a desktop screen', async ({ page }) => {
+  await seedTimeline();
+  await logIn(page);
+  const hashes = [...PAGES, ['#/runs?view=action', 'Runs']];
+  for (const workflow of ['keyed', 'parent', 'broken', 'timeline']) hashes.push(['#/run/' + await runID(workflow), 'Run']);
+  for (const size of SCREENS) {
+    await page.setViewportSize(size);
+    for (const [hash, name] of hashes) {
+      await go(page, hash);
+      await expect(heading(page, name)).toBeVisible();
+      await expect(page.locator('#main .loading')).toHaveCount(0);
+      expect(await overflow(page), `${hash} at ${size.width}`).toEqual({ page: 0, main: 0, at: 0 });
+    }
+  }
+});
+
+test('long lists scroll in their panel', async ({ page }) => {
+  for (let i = 0; i < 40; i++) await call('/v1/runs', 'POST', { workflow: 'tall', queue: 'q' + (i % 12) });
+  for (let i = 0; i < 12; i++) {
+    await call('/v1/runs', 'POST', { workflow: 'broke' + i });
+    const { run, epoch } = await claim('broke' + i);
+    await call(`/v1/worker/runs/${run.id}/finish`, 'POST', { epoch, status: 'dead', error: { code: 'e', message: 'no' } }, TOKENS.worker);
+  }
+  await logIn(page);
+  // the last item of the panel is out of sight, and the keyboard reaches it
+  const reaches = async (name, items) => {
+    const panel = page.getByRole('region', { name, exact: true });
+    const last = panel.locator(items).last();
+    await expect(last).not.toBeInViewport();
+    await panel.focus();
+    await page.keyboard.press('End');
+    await expect(last).toBeInViewport();
+    expect((await overflow(page)).page).toBe(0);
+  };
+  for (const size of SCREENS) {
+    await page.setViewportSize(size);
+    await go(page, '#/runs');
+    await expect(rows(page)).toHaveCount(50);
+    await reaches('Runs', 'tbody tr');
+    await expect(page.getByRole('button', { name: 'Older' })).toBeInViewport();
+    await go(page, '#/');
+    await expect(heading(page, 'Overview')).toBeVisible();
+    await reaches('Queues', '.pass');
+    await reaches('Runs that need action', 'li');
+    await expect(page.locator('.need .num')).toBeInViewport();
+    await go(page, '#/queues');
+    await expect(heading(page, 'Queues')).toBeVisible();
+    await reaches('Queues', 'form');
+  }
 });

@@ -2,7 +2,7 @@
 
 import { api, canWrite, newKey, rounded, runPath } from './api.js';
 import {
-  act, alive, badge, h, heading, jsonText, loading, main, payload, runHash, runLink, say, serial, sync, when,
+  act, alive, ask, badge, h, heading, jsonText, loading, main, panel, payload, runHash, runLink, say, serial, sync, when,
 } from './dom.js';
 import { timelineView } from './timeline-view.js';
 
@@ -13,8 +13,9 @@ export const ACTIONS = {
   dismiss: { label: 'Dismiss', can: (r) => r.status === 'dead' && !r.dismissed_at },
 };
 
-export function askDeadline() {
-  const minutes = Number(prompt('The deadline has passed. New deadline in minutes from now:'));
+export async function askDeadline() {
+  const field = h('input', { type: 'number', min: '1', step: 'any', required: true });
+  const minutes = Number(await ask('The deadline has passed. New deadline in minutes from now:', 'Retry', field));
   const ms = Math.round(minutes * 60000);
   return ms > 0 && Number.isFinite(ms) ? ms : 0;
 }
@@ -26,9 +27,32 @@ async function retry(id) {
     await post(id, 'retry');
   } catch (err) {
     if (err.code !== 'deadline_passed') throw err;
-    const ms = askDeadline();
+    const ms = await askDeadline();
     if (ms) await post(id, 'retry', JSON.stringify({ deadline_ms: ms }));
   }
+}
+
+const TITLES = {
+  queued: 'is queued', running: 'is running', waiting: 'is waiting', blocked: 'is blocked',
+  succeeded: 'succeeded', dead: 'died', cancelled: 'was cancelled', continued: 'continued',
+};
+
+// undone tells that a retry is refused because an unwind started: a run that
+// died by crashes resumes its unwind instead.
+const undone = (run, events) => run.status === 'dead' && run.error?.code !== 'max_crashes' &&
+  events.some((e) => e.type === 'unwind_started');
+
+// reason is the one sentence under the name of the run.
+function reason(run, rows) {
+  const failed = rows.findLast((r) => r.seq != null && !r.undo && !r.superseded && r.state === 'failed');
+  if (run.error) {
+    const back = rows.filter((r) => r.undoneBy?.length && !r.superseded).length;
+    return [h('strong', {}, `${failed ? failed.name + ' failed: ' : ''}${run.error.message || run.error.code}.`),
+      back > 0 && ` ${back} ${back === 1 ? 'step was' : 'steps were'} compensated, last one first.`];
+  }
+  if (run.status === 'running') return `On queue ${run.queue}, held by ${run.worker_id}.`;
+  if (run.status === 'waiting' && run.waiting_for?.length) return `Waits for the signal ${run.waiting_for.join(', ')}.`;
+  return `On queue ${run.queue}. ${run.finished_at ? 'Finished ' + when(run.finished_at) : 'Created ' + when(run.created_at)}.`;
 }
 
 // openWait describes a position of an unfinished run that has no result yet.
@@ -56,7 +80,13 @@ export function runPage(id) {
     return { box, section };
   };
   const summary = h('div', {}, loading());
-  const actions = h('div', { class: 'row' });
+  const actions = h('div', { class: 'buttons' });
+  const title = heading('Run');
+  const why = h('p', { class: 'why' });
+  const noRetry = h('p', { hidden: true }, 'Retry is not possible, because earlier steps of this run were undone. Fork from before them instead.');
+  const acts = h('div', { class: 'acts', hidden: true }, actions, noRetry);
+  const head = h('section', { class: 'tk head filled' }, h('div', {}, title, why), acts);
+  let rows = [];
   const data = h('div', {});
   const waits = block('Open waits');
   const children = block('Children');
@@ -71,6 +101,7 @@ export function runPage(id) {
   const signalData = h('textarea', { spellcheck: 'false' });
   const waitingText = h('p', { class: 'muted' });
   const signalForm = h('details', {
+    class: 'send',
     hidden: true,
     ontoggle: (e) => {
       if (!e.target.open) { key = ''; return; }
@@ -110,14 +141,15 @@ export function runPage(id) {
   h('label', {}, 'New input (JSON, empty keeps the input)', input),
   h('p', {}, h('button', {}, 'Fork run')));
   const forkFrom = (seq) => { from.value = seq; from.focus(); forkForm.scrollIntoView(); };
-  const draw = timelineView(id, steps, forkFrom);
+  const picture = h('div', {});
+  const draw = timelineView(id, picture, steps, forkFrom);
 
   let againKey = '';
   async function startAgain() {
     if (rounded.has(run)) {
       throw new Error('This input has a number this browser cannot keep exactly. Start the run with another client.');
     }
-    if (!confirm(`Start a new run of ${run.workflow} on queue ${run.queue} with the same input?`)) return;
+    if (!(await ask(`Start a new run of ${run.workflow} on queue ${run.queue} with the same input?`, 'Start run'))) return;
     againKey ||= newKey();
     const next = await api('/v1/runs', 'POST', JSON.stringify({
       workflow: run.workflow, queue: run.queue, input: run.input, priority: run.priority,
@@ -126,23 +158,31 @@ export function runPage(id) {
     if (here()) location.hash = runHash(next.id);
   }
 
-  const button = (text, request) => () => h('button', {
-    type: 'button', 'data-key': text, onclick: (e) => act(e.target, request),
+  const button = (text, request, main_) => () => h('button', {
+    type: 'button', class: main_ && 'main', 'data-key': text, onclick: (e) => act(e.target, request),
   }, text);
 
   function drawActions() {
     const has = (what) => ACTIONS[what].can(run);
     const forceable = ['queued', 'waiting', 'blocked'].includes(run.status);
+    const lost = undone(run, events);
+    // a fork must start at or before the first step that was undone
+    const seqs = rows.filter((r) => r.undoneBy?.length && !r.superseded).map((r) => r.seq);
+    const at = seqs.length ? Math.min(...seqs) : 0;
+    noRetry.hidden = !lost;
     sync(actions, [
-      has('retry') && ['retry', '', button('Retry', () => retry(id))],
+      lost && ['fork', String(at), () => h('button', {
+        type: 'button', class: 'main', 'data-key': 'fork head', onclick: () => forkFrom(at),
+      }, `Fork from step ${at}`)],
+      has('retry') && !lost && ['retry', '', button('Retry', () => retry(id), true)],
       has('cancel') && ['cancel', '', button('Cancel', async () => {
-        if (confirm(`Cancel run ${id}? Completed steps with compensations are undone.`)) await post(id, 'cancel');
+        if (await ask(`Cancel run ${id}? Completed steps with compensations are undone.`, 'Cancel run')) await post(id, 'cancel');
       })],
       forceable && ['force', '', button('Force cancel', async () => {
-        if (confirm(`Force cancel run ${id}? It ends at once and NO compensation runs.`)) await post(id, 'cancel', '{"force":true}');
+        if (await ask(`Force cancel run ${id}? It ends at once and NO compensation runs.`, 'Force cancel')) await post(id, 'cancel', '{"force":true}');
       })],
       has('dismiss') && ['dismiss', '', button('Dismiss', async () => {
-        if (confirm(`Dismiss run ${id}? It leaves Needs action and is pruned after the retention time.`)) await post(id, 'dismiss');
+        if (await ask(`Dismiss run ${id}? It leaves Needs action and is pruned after the retention time.`, 'Dismiss')) await post(id, 'dismiss');
       })],
       ['again', '', button('Start again with the same input', startAgain)],
     ]);
@@ -186,7 +226,8 @@ export function runPage(id) {
     } catch (err) {
       if (err.status !== 404 || !here()) throw err;
       summary.replaceChildren(h('p', {}, 'No run with this ID. It may have been pruned. ', h('a', { href: '#/runs' }, 'See all runs.')));
-      actions.replaceChildren();
+      acts.hidden = true;
+      main.replaceChildren(head, h('div', { class: 'sheet' }, summary));
       return;
     }
     const after = events.length ? events[events.length - 1].id : 0;
@@ -199,8 +240,17 @@ export function runPage(id) {
     run = next;
     events.push(...more.events);
     drawSummary();
+    const items = draw(run, events, canWrite());
+    rows = items;
+    head.className = `tk head filled ${run.status}`;
+    const name = `${run.workflow} ${TITLES[run.status] || run.status}`;
+    if (title.dataset.name !== name) title.replaceChildren(h('span', { class: 'vh' }, 'Run: '), name);
+    title.dataset.name = name;
+    sync(why, [['why', JSON.stringify([run.status, run.error, run.worker_id, run.waiting_for, events.length]),
+      () => h('span', {}, reason(run, items))]]);
     const ended = ['succeeded', 'dead', 'cancelled', 'continued'].includes(run.status);
     if (canWrite()) {
+      acts.hidden = false;
       drawActions();
       signalForm.hidden = ended && run.status !== 'continued'; // signals follow the chain
       forkForm.hidden = false;
@@ -209,7 +259,6 @@ export function runPage(id) {
     waitingText.textContent = waiting.length ? `The run waits for: ${waiting.join(', ')}` : 'The run waits for no signal now.';
     sync(names, waiting.map((n) => [n, '', () => h('option', { value: n })]));
 
-    const items = draw(run, events, canWrite());
     const open = ended ? [] : items.filter((i) => i.seq != null && !i.superseded && i.state === 'pending');
     waits.section.hidden = !open.length;
     sync(waits.box, open.map((i) => [String(i.events[0].id), String(i.events.length), () => h('p', {}, openWait(i))]));
@@ -232,7 +281,10 @@ export function runPage(id) {
     ]);
   }
 
-  main.replaceChildren(heading('Run'), summary, actions, signalForm, data, waits.section, children.section, sent.section,
-    forkForm, h('h2', {}, 'Timeline'), steps);
+  main.replaceChildren(head, h('div', { class: 'split' },
+    h('div', {},
+      panel('Timeline', { class: 'timeline' }, h('h2', { class: 'vh' }, 'Timeline'), picture),
+      panel('Run details', { class: 'facts' }, summary, data, children.section, sent.section)),
+    h('div', {}, panel('Steps', { class: 'steps' }, signalForm, waits.section, h('h2', {}, 'Steps'), steps, forkForm))));
   return { refresh: serial(load) };
 }

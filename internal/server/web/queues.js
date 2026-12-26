@@ -1,7 +1,7 @@
 // The limits of each queue, with what is on it now.
 
 import { api, canWrite, rounded } from './api.js';
-import { act, alive, command, h, heading, loading, main, say, serial, startCommand, sync } from './dom.js';
+import { act, alive, command, h, heading, loading, main, panel, say, serial, startCommand, sync } from './dom.js';
 import { queueNumbers } from './overview.js';
 
 const LIMITS = [['max_running', 'Max running'], ['max_running_per_key', 'Max running per key'],
@@ -24,10 +24,12 @@ function queueForm(name) {
       el.defaultValue = value;
     }
     paused.checked = paused.defaultChecked = q.paused;
+    state.el.className = `tk filled ${q.paused ? 'paused' : 'ok'}`;
   };
   const now = h('div', {});
   state.draw = (health) => sync(now, [['now', JSON.stringify(health || null), () => queueNumbers(name, health)]]);
   state.el = h('form', {
+    class: 'tk filled ok',
     'aria-label': 'Limits of queue ' + name,
     oninput: () => { state.dirty = true; },
     onsubmit: (e) => {
@@ -57,7 +59,7 @@ function queueForm(name) {
 
 export function queuesPage() {
   const here = alive();
-  const box = h('div', {}, loading());
+  const box = panel('Queues', { class: 'grid' }, loading());
   const forms = new Map(); // by queue; a form someone is editing is not overwritten
   main.replaceChildren(heading('Queues'), box);
   return {
@@ -68,7 +70,8 @@ export function queuesPage() {
       if (!here()) return;
       if (!queues.length) {
         forms.clear();
-        return box.replaceChildren(h('p', {}, 'No queues yet. A queue appears when a run is started on it:'), command(startCommand()));
+        return box.replaceChildren(h('div', { class: 'sheet' }, h('p', {}, 'No queues yet. A queue appears when a run is started on it:'),
+          command(startCommand())));
       }
       if (!forms.size) box.replaceChildren();
       for (const q of queues) {

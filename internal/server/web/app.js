@@ -1,7 +1,7 @@
 // The Ripwinkle dashboard: login, the pages the address names, and refresh.
 
 import { api, canWrite, headers, session } from './api.js';
-import { $, app, h, main, route, say } from './dom.js';
+import { $, app, ask, closeDialogs, h, main, route, say } from './dom.js';
 import { overviewPage } from './overview.js';
 import { queuesPage } from './queues.js';
 import { runPage } from './run.js';
@@ -54,7 +54,28 @@ async function show() {
   await refresh();
 }
 
+let tallied = 0;
+// tally shows beside Runs how many need action.
+async function tally() {
+  if (!stream || Date.now() - tallied < 5000) return;
+  tallied = Date.now();
+  try {
+    const { queues } = await api('/v1/overview');
+    const n = queues.reduce((sum, q) => sum + (q.runs.dead || 0) + (q.runs.blocked || 0), 0);
+    $('need').textContent = n || '';
+    $('need-words').textContent = n ? `${n} need action` : '';
+  } catch {
+    // the page itself reports a server that is away
+  }
+}
+
+function lost(away) {
+  $('live').textContent = away ? 'reconnecting' : 'live';
+  $('live').toggleAttribute('data-away', away);
+}
+
 async function refresh(force) {
+  void tally();
   const n = route.n;
   try {
     await view?.refresh(force);
@@ -85,7 +106,7 @@ async function listen(signal) {
       const res = await fetch('/v1/stream', { headers: headers(), signal, cache: 'no-store' });
       if (res.status === 401) return login('The token was not accepted.');
       if (!res.ok) throw new Error();
-      $('live').textContent = 'live';
+      lost(false);
       hint(); // for what was missed while not connected
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let text = '';
@@ -100,7 +121,7 @@ async function listen(signal) {
       // the server is away: try again
     }
     if (signal.aborted) return;
-    $('live').textContent = 'reconnecting';
+    lost(true);
     await new Promise((ok) => setTimeout(ok, 3000));
   }
 }
@@ -112,6 +133,9 @@ function login(problem, keep = false) {
   view = null;
   route.n++;
   route.job = false;
+  closeDialogs();
+  tallied = 0;
+  $('need').textContent = $('need-words').textContent = '';
   if (!keep) {
     session.token = '';
     sessionStorage.removeItem('token');
@@ -123,12 +147,13 @@ function login(problem, keep = false) {
   const field = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   field.value = session.token;
   main.replaceChildren(h('form', {
+    class: 'tk login',
     onsubmit: (e) => {
       e.preventDefault();
       session.token = field.value.trim();
       void start();
     },
-  }, h('h1', {}, 'Log in'), h('label', {}, 'Token (admin or read)', field), h('p', {}, h('button', {}, 'Log in'))));
+  }, h('h1', {}, 'Log in'), h('label', {}, 'Token (admin or read)', field), h('p', {}, h('button', { class: 'main' }, 'Log in'))));
   field.focus();
 }
 
@@ -153,20 +178,29 @@ async function start() {
 Object.assign(app, { failed, login, show, refresh });
 
 // mayLeave asks before a running bulk action is stopped by leaving the page.
-const mayLeave = () => !route.job || confirm('A bulk action is still running. Leave and stop it?');
+const mayLeave = () => ask('A bulk action is still running. Leave and stop it?', 'Leave');
 
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', async () => {
   if (!stream) return;
   if (location.hash === '#main' || location.hash === current) return; // the skip link, or a refused leave
-  if (!mayLeave()) {
+  if (route.job) {
+    const to = location.hash;
     history.replaceState(null, '', current || location.pathname);
+    if (!(await mayLeave())) return;
+    route.job = false;
+    location.hash = to;
     return;
   }
+  closeDialogs();
   void show();
 });
 window.addEventListener('beforeunload', (e) => { if (route.job) e.preventDefault(); });
 $('skip').addEventListener('click', (e) => { e.preventDefault(); main.focus(); });
-$('logout').addEventListener('click', () => { if (mayLeave()) { $('role').textContent = ''; login(''); } });
+$('logout').addEventListener('click', async () => {
+  if (route.job && !(await mayLeave())) return;
+  $('role').textContent = '';
+  login('');
+});
 // stream events can be missing (see the protocol)
 setInterval(() => { if (stream && !document.hidden) hint(); }, 10000);
 void start();

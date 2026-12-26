@@ -14,11 +14,12 @@
 <strong>Ripwinkle</strong>
 <nav aria-label="Main" id="nav" hidden>
 <a href="#/">Overview</a>
-<a href="#/runs">Runs</a>
+<a href="#/runs" aria-describedby="need-words">Runs <b id="need" aria-hidden="true"></b></a>
 <a href="#/schedules">Schedules</a>
 <a href="#/queues">Queues</a>
 <a href="#/workers">Workers</a>
 </nav>
+<span id="need-words" class="vh"></span>
 <span id="live" role="status"></span>
 <span id="role" class="muted"></span>
 <button type="button" id="logout" hidden>Log out</button>

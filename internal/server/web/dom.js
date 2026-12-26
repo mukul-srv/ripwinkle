@@ -43,7 +43,7 @@ export const badge = (s) => h('span', { class: 'badge ' + s }, s);
 export const runHash = (id) => '#/run/' + encodeURIComponent(id);
 export const runLink = (id) => h('a', { href: runHash(id), 'data-key': 'run ' + id }, id);
 export const loading = () => h('p', { class: 'loading' }, 'Loading...');
-export const heading = (text) => h('h1', { tabindex: '-1' }, text);
+export const heading = (text, attrs = {}) => h('h1', { tabindex: '-1', ...attrs }, text);
 
 // sync makes the children of box match items, each [key, signature, make]. A
 // child whose signature is unchanged stays as it is, so that a refresh does not
@@ -53,6 +53,7 @@ export function sync(box, items) {
   const focused = box.contains(document.activeElement) ? document.activeElement : null;
   const key = focused?.closest('[data-key]')?.dataset.key;
   const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.key));
+  const scrolled = [...box.querySelectorAll('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollTop]);
   const next = items.filter(Boolean).map(([name, signature, make]) => {
     let el = old.get(name);
     if (el && el.ripwinkleSignature === signature) return el;
@@ -68,6 +69,10 @@ export function sync(box, items) {
     else box.insertBefore(el, at);
   }
   for (const d of box.querySelectorAll('details')) if (open.has(d.dataset.key)) d.open = true;
+  for (const [name, top] of scrolled) {
+    const el = box.querySelector(`[data-scroll="${CSS.escape(name)}"]`);
+    if (el) el.scrollTop = top;
+  }
   if (focused && document.activeElement !== focused) {
     let target = focused;
     if (!focused.isConnected) {
@@ -77,6 +82,35 @@ export function sync(box, items) {
     target?.focus({ preventScroll: true });
   }
 }
+
+// panel is a part that scrolls on its own, reachable with the keyboard.
+export const panel = (name, attrs, ...children) => h('div', {
+  role: 'region', 'aria-label': name, tabindex: '0', 'data-scroll': name, 'data-key': 'panel ' + name,
+  ...attrs, class: 'panel ' + (attrs.class || ''),
+}, ...children);
+
+// ask opens a dialog. It answers false when the person goes back, else the
+// typed value of field, or true without one.
+export function ask(message, yes, field) {
+  return new Promise((done) => {
+    let answer = false;
+    const back = h('button', { type: 'button', onclick: () => dialog.close() }, 'Go back');
+    const dialog = h('dialog', { 'aria-labelledby': 'ask', onclose: () => { dialog.remove(); done(answer); } },
+      h('form', {
+        onsubmit: (e) => {
+          e.preventDefault();
+          answer = field ? field.value : true;
+          dialog.close();
+        },
+      }, h('p', { id: 'ask' }, message), field && h('label', {}, 'Minutes', field),
+      h('div', { class: 'row' }, back, h('button', { class: 'main' }, yes))));
+    document.body.append(dialog);
+    dialog.showModal();
+    (field || back).focus();
+  });
+}
+
+export const closeDialogs = () => { for (const d of document.querySelectorAll('dialog')) d.close(); };
 
 // serial runs one load at a time, and at most one more waits.
 export function serial(load) {
