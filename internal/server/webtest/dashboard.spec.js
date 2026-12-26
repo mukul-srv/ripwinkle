@@ -977,6 +977,13 @@ test('a list of runs ends on a whole row, says how many follow, and links each b
       .filter((r) => r.top < end - 1 && r.bottom > end + 1).length;
   });
   await expect.poll(halves).toBe(0);
+  // and the fit settles: it does not ask for itself again and again
+  expect(await page.locator('#main > .more').evaluate((el) => new Promise((done) => {
+    let writes = 0;
+    const seen = new MutationObserver((all) => { writes += all.length; });
+    seen.observe(el, { childList: true });
+    setTimeout(() => { seen.disconnect(); done(writes); }, 500);
+  }))).toBeLessThan(10);
   // at the end nothing follows
   await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await expect(page.locator('#main > .more')).toHaveText('');

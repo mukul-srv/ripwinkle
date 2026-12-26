@@ -160,9 +160,9 @@ function whole(el) {
   const at = el.scrollTop;
   Object.assign(el.style, { flex: '', maxHeight: '' });
   tell(note(el), '');
-  if (el.scrollHeight <= el.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(el).overflowY) ||
-    el.querySelector('details[open]')) return;
+  if (el.scrollHeight <= el.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(el).overflowY)) return;
   tell(note(el), '\u2193'); // takes its line before the rows are measured
+  if (el.querySelector('details[open]')) return;
   const all = boxes(el);
   const ends = all.map(([, end]) => end)
     .filter((end) => end <= el.clientHeight + 1 && !all.some(([top, bottom]) => top < end - 1 && bottom > end + 1));
@@ -196,8 +196,10 @@ function measure() {
     else if (document.activeElement !== el) el.removeAttribute('tabindex');
     el.toggleAttribute('data-scrolled', scrolls && el.scrollTop > 2);
   }
+  changes.takeRecords(); // the lines written here must not ask for another pass
 }
-new MutationObserver(resized).observe(main, { childList: true, subtree: true, attributeFilter: ['open', 'hidden'] });
+const changes = new MutationObserver(resized);
+changes.observe(main, { childList: true, subtree: true, attributeFilter: ['open', 'hidden'] });
 main.addEventListener('scroll', later, true);
 
 // ask opens a dialog. It answers false when the person goes back, else the
