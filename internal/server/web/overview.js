@@ -207,7 +207,7 @@ function people({ queues }) {
 }
 
 // pips draws the running runs against the limit.
-function pips(running, max) {
+export function pips(running, max) {
   if (max <= 20) {
     return h('div', { class: 'pips', 'aria-hidden': 'true' },
       Array.from({ length: max }, (_, i) => h('i', { class: i < running && 'on' })));
@@ -238,9 +238,8 @@ export function queueState(name, limits, health, unserved) {
   return { tone, word, running, limit, max };
 }
 
-// facts are what matters now about a queue, at most two. The rest of its
-// figures are on the Queues page.
-function facts(q) {
+// facts are what matters now about a queue: no count of zero.
+export function facts(q) {
   const { dead, blocked, queued } = q.runs;
   const fact = (n, shape, word, query) => n && h('a', {
     href: '#/runs?' + new URLSearchParams(query), 'data-key': `${word} on ${q.queue}`, 'aria-label': `${n} ${word} on ${q.queue}`,
@@ -250,7 +249,7 @@ function facts(q) {
     fact(blocked, 'blocked', 'blocked', byStatus(q.queue, 'blocked')),
     fact(queued, 'queued', 'queued', byStatus(q.queue, 'queued')),
     q.oldest_due_ms >= LONG_WAIT && fact(duration(q.oldest_due_ms), 'waiting', 'wait', { queue: q.queue, status: DUE }),
-  ].filter(Boolean).slice(0, 2);
+  ].filter(Boolean);
 }
 
 function queuePass(q, limits, unserved) {
@@ -260,7 +259,7 @@ function queuePass(q, limits, unserved) {
       h('span', {}, icon(tone), word)),
     h('p', { class: 'num' }, String(running), h('small', {}, max == null ? 'running' : `of ${limit} running`)),
     max != null && pips(running, max),
-    h('div', { class: 'facts3' }, facts(q),
+    h('div', { class: 'facts3' }, facts(q).slice(0, 2), // the rest is on the Queues page
       h('a', { class: 'go', href: '#/queues', 'data-key': 'figures ' + q.queue, 'aria-label': 'All figures of queue ' + q.queue }, '\u2192')));
 }
 

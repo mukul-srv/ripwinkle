@@ -263,9 +263,12 @@ th:last-child { border-top-right-radius: 22px; }
 .grid.schedules { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-weight: 700; }
 .big .num { font-size: 3.2rem; line-height: .9; }
-.grid.queues { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
+.grid.queues { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .queues h2 > span { display: inline-block; margin-left: 12px; font-size: .875rem; font-stretch: 100%; }
-.limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: end; }
+.limits { display: grid; gap: 6px; margin-top: 8px; }
+.limits label { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; white-space: nowrap; }
+.limits input { width: 6.5rem; }
+.queues .nums { margin-bottom: 8px; }
 ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 
 /* one run */

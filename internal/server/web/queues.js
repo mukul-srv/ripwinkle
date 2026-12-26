@@ -4,7 +4,7 @@ import { api, canWrite, rounded } from './api.js';
 import {
   act, alive, app, command, h, heading, icon, loading, main, panel, say, serial, startCommand, sync,
 } from './dom.js';
-import { queueNumbers, queueState } from './overview.js';
+import { facts, pips, queueNumbers, queueState } from './overview.js';
 
 const LIMITS = [['max_running', 'Max running'], ['max_running_per_key', 'Max running per key'],
   ['max_depth', 'Max depth'], ['starts_per_second', 'Starts per second']];
@@ -27,14 +27,19 @@ function queueForm(name) {
     }
     paused.checked = paused.defaultChecked = q.paused;
   };
+  const big = h('div', {});
   const now = h('div', {});
   const mark = h('span', {});
   // q is the server's configuration; overview is null when it cannot be read
   state.draw = (q, overview) => {
     const health = overview?.queues.find((o) => o.queue === name);
     sync(now, [['now', JSON.stringify(health || null), () => queueNumbers(name, health)]]);
-    const { tone, word } = overview ? queueState(name, q, health, overview.unserved)
+    const { tone, word, running, limit, max } = overview ? queueState(name, q, health, overview.unserved)
       : q.paused ? { tone: 'paused', word: 'paused' } : { tone: 'idle', word: 'counts unavailable' };
+    sync(big, overview ? [['big', JSON.stringify([running, String(limit), health || null]), () => h('div', { class: 'stack' },
+      h('p', { class: 'big' }, h('b', { class: 'num' }, String(running)), max == null ? ' running' : ` of ${limit} running`),
+      max != null && pips(running, max),
+      h('div', { class: 'facts3' }, health && facts(health)))]] : []);
     state.el.className = `tk filled ${tone}`;
     if (mark.textContent !== word) mark.replaceChildren(icon(tone), word);
   };
@@ -61,17 +66,18 @@ function queueForm(name) {
         if (here()) say(`Saved ${name}.`);
       });
     },
-  }, h('h2', {}, name, mark), now,
-  h('div', { class: 'limits' }, inputs.map(([, label, el]) => h('label', {}, label, el))),
-  h('div', { class: 'row' }, h('label', { class: 'check' }, paused, 'Paused'), canWrite() && h('button', {}, 'Save')));
+  }, h('h2', {}, name, mark), big,
+  h('details', { 'data-key': 'limits ' + name }, h('summary', {}, 'Limits and counts'), now,
+    h('div', { class: 'limits' }, inputs.map(([, label, el]) => h('label', {}, label, el))),
+    h('div', { class: 'row' }, h('label', { class: 'check' }, paused, 'Paused'), canWrite() && h('button', {}, 'Save'))));
   return state;
 }
 
 export function queuesPage() {
   const here = alive();
-  const box = panel('Queues', { class: 'grid queues' }, loading());
+  const box = panel('Queues', { class: 'grid queues', 'data-rows': ':scope > .tk' }, loading());
   const forms = new Map(); // by queue; a form someone is editing is not overwritten
-  main.replaceChildren(heading('Queues'), box);
+  main.replaceChildren(heading('Queues'), box, h('p', { class: 'more' }));
   return {
     refresh: serial(async () => {
       const [{ queues }, overview] = await Promise.all([api('/v1/queues'),
