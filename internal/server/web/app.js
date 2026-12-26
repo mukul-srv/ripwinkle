@@ -2,7 +2,7 @@
 
 import { api, canWrite, headers, session } from './api.js';
 import { $, app, ask, closeDialogs, h, main, route, say } from './dom.js';
-import { overviewPage } from './overview.js';
+import { needing, overviewPage } from './overview.js';
 import { queuesPage } from './queues.js';
 import { runPage } from './run.js';
 import { runsPage } from './runs.js';
@@ -56,9 +56,9 @@ async function show() {
 
 let tallied = 0;
 // count shows beside Runs how many need action.
-function count({ queues }) {
+function count(overview) {
   tallied = Date.now();
-  const n = queues.reduce((sum, q) => sum + (q.runs.dead || 0) + (q.runs.blocked || 0), 0);
+  const n = needing(overview).all;
   $('need').textContent = n || '';
   $('need-words').textContent = n ? `${n} need action` : '';
 }

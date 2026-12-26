@@ -40,18 +40,24 @@ const total = (queues, s) => queues.reduce((n, q) => n + (q.runs[s] || 0), 0);
 const live = (key, value) => h('span', { 'data-live': key }, value);
 const unservedKey = (u) => JSON.stringify([u.queue, u.workflow]);
 
-function needsAction({ queues, unserved, outbox }, stuck) {
+// needing counts the runs that need action, for this page and the menu.
+export function needing({ queues, unserved }) {
   const dead = total(queues, 'dead');
   const blocked = total(queues, 'blocked');
-  const things = dead + blocked + unserved.length;
+  const noWorker = unserved.reduce((n, u) => n + u.runs, 0);
+  return { dead, blocked, noWorker, all: dead + blocked + noWorker };
+}
+
+function needsAction({ queues, unserved, outbox }, stuck) {
+  const { dead, blocked, noWorker, all: things } = needing({ queues, unserved });
   const state = things ? 'dead' : 'ok';
   return h('section', { class: `tk need filled ${state}` }, h('h2', {}, icon(state), 'Needs action'),
     h('p', { class: 'num', 'aria-hidden': 'true' }, String(things)),
     h('p', { class: 'title' }, things === 0 ? 'Nothing needs you' : h('span', { class: 'vh' }, `${things} `),
-      things === 1 ? 'thing needs you' : things > 1 && 'things need you'),
+      things === 1 ? 'run needs you' : things > 1 && 'runs need you'),
     h('p', {}, runs(dead, { view: 'action', status: 'dead' }, 'dead runs'), ' dead, ',
       runs(blocked, { view: 'action', status: 'blocked' }, 'blocked runs'), ' blocked, ',
-      h('strong', {}, String(unserved.length)), ' with no worker'),
+      h('strong', {}, String(noWorker)), ' with no worker'),
     panel('Runs that need action', { class: 'items' },
       h('ul', { class: 'stack' }, stuck.map((r) => h('li', {}, h('a', { class: 'stub', href: runHash(r.id), 'data-key': 'stub ' + r.id },
         h('b', {}, r.workflow),
@@ -91,17 +97,24 @@ function pips(running, max) {
   return h('div', { class: 'pips', 'aria-hidden': 'true' }, picture);
 }
 
-function queuePass(q, limits, unserved) {
-  const running = q.runs.running || 0;
+// queueState is how a queue is marked, on this page and on Queues. limits is its
+// configuration and health its entry of the overview; either may be absent.
+export function queueState(name, limits, health, unserved) {
+  const running = health?.runs.running || 0;
   // a limit past 2^53 arrives as JSON.rawJSON: its text is shown, its number is near enough for the bar
   const limit = limits?.max_running?.rawJSON ?? limits?.max_running;
   const max = limit == null ? null : Number(limit);
-  const mine = unserved.filter((u) => u.queue === q.queue);
+  const mine = unserved.filter((u) => u.queue === name);
   let tone = 'ok';
   let word = max == null ? 'no limit' : `${Math.max(0, max - running)} free`;
   if (max != null && running >= max) [tone, word] = ['full', 'full'];
   if (mine.length) [tone, word] = ['unserved', `no worker for ${mine.length === 1 ? mine[0].workflow : mine.length + ' workflows'}`];
   if (limits?.paused) [tone, word] = ['paused', 'paused'];
+  return { tone, word, running, limit, max };
+}
+
+function queuePass(q, limits, unserved) {
+  const { tone, word, running, limit, max } = queueState(q.queue, limits, q, unserved);
   return h('div', { class: `tk pass filled ${tone}` },
     h('h2', {}, h('a', { href: '#/runs?' + new URLSearchParams({ queue: q.queue }), 'data-key': 'queue ' + q.queue }, q.queue),
       h('span', {}, icon(tone), word)),

@@ -4,7 +4,7 @@ import { api, canWrite, rounded } from './api.js';
 import {
   act, alive, app, command, h, heading, icon, loading, main, panel, say, serial, startCommand, sync,
 } from './dom.js';
-import { queueNumbers } from './overview.js';
+import { queueNumbers, queueState } from './overview.js';
 
 const LIMITS = [['max_running', 'Max running'], ['max_running_per_key', 'Max running per key'],
   ['max_depth', 'Max depth'], ['starts_per_second', 'Starts per second']];
@@ -26,13 +26,18 @@ function queueForm(name) {
       el.defaultValue = value;
     }
     paused.checked = paused.defaultChecked = q.paused;
-    state.el.className = `tk filled ${q.paused ? 'paused' : 'ok'}`;
-    const word = q.paused ? 'paused' : 'open';
-    if (mark.textContent !== word) mark.replaceChildren(icon(q.paused ? 'paused' : 'ok'), word);
   };
   const now = h('div', {});
   const mark = h('span', {});
-  state.draw = (health) => sync(now, [['now', JSON.stringify(health || null), () => queueNumbers(name, health)]]);
+  // q is the server's configuration; overview is null when it cannot be read
+  state.draw = (q, overview) => {
+    const health = overview?.queues.find((o) => o.queue === name);
+    sync(now, [['now', JSON.stringify(health || null), () => queueNumbers(name, health)]]);
+    const { tone, word } = overview ? queueState(name, q, health, overview.unserved)
+      : q.paused ? { tone: 'paused', word: 'paused' } : { tone: 'idle', word: 'counts unavailable' };
+    state.el.className = `tk filled ${tone}`;
+    if (mark.textContent !== word) mark.replaceChildren(icon(tone), word);
+  };
   state.el = h('form', {
     class: 'tk filled ok',
     'aria-label': 'Limits of queue ' + name,
@@ -88,7 +93,7 @@ export function queuesPage() {
           box.append(form.el);
         }
         if (!form.dirty) form.fill(q);
-        form.draw(overview?.queues.find((o) => o.queue === q.name));
+        form.draw(q, overview);
       }
     }),
   };

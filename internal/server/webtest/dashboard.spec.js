@@ -592,3 +592,33 @@ test('a paused queue is marked, and resumed', async ({ page }) => {
   await form.getByRole('button', { name: 'Save' }).click();
   await expect.poll(async () => (await json('/v1/queues')).queues.find((q) => q.name === 'other').paused).toBe(false);
 });
+
+test('what needs action is counted in runs, the same in the menu', async ({ page }) => {
+  for (let i = 0; i < 3; i++) await call('/v1/runs', 'POST', { workflow: 'nobody', queue: 'idle-queue' });
+  await logIn(page);
+  const { queues, unserved } = await json('/v1/overview');
+  const sum = (list, value) => list.reduce((n, x) => n + value(x), 0);
+  const all = sum(queues, (q) => (q.runs.dead || 0) + (q.runs.blocked || 0)) + sum(unserved, (u) => u.runs);
+  await expect(page.locator('.need .num')).toHaveText(String(all));
+  await expect(page.locator('#need')).toHaveText(String(all));
+  await expect(page.locator('.need')).toContainText(`${sum(unserved, (u) => u.runs)} with no worker`);
+});
+
+test('a queue has the same state on Overview and on Queues', async ({ page }) => {
+  await call('/v1/runs', 'POST', { workflow: 'nobody', queue: 'idle-queue' });
+  await call('/v1/queues/other', 'PUT', { max_running: 1, paused: false });
+  await logIn(page);
+  const passes = page.locator('.pass');
+  await expect(passes.first()).toBeVisible();
+  const states = await passes.evaluateAll((els) => els.map((el) => [el.querySelector('h2 a').textContent,
+    el.querySelector('h2 > span').textContent, el.className.replace(' pass', ''),
+    el.querySelector('h2 svg').dataset.icon]));
+  expect(states.map((s) => s[1])).toContain('no worker for nobody');
+  await go(page, '#/queues');
+  for (const [name, word, tone, shape] of states) {
+    const form = page.getByRole('form', { name: 'Limits of queue ' + name, exact: true });
+    await expect(form.locator('h2 > span')).toHaveText(word);
+    await expect(form).toHaveClass(tone);
+    await expect(form.locator('h2 svg')).toHaveAttribute('data-icon', shape);
+  }
+});

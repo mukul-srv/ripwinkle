@@ -177,7 +177,7 @@ td[data-label="Detail"] { max-width: 18rem; }
 .grid > .tk dl:not(.nums) > div { grid-template-columns: 6.5rem minmax(0, 1fr); }
 .grid.schedules { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
 .grid.queues { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
-.queues h2 > span { margin-left: 12px; font-size: .875rem; font-stretch: 100%; white-space: nowrap; }
+.queues h2 > span { display: inline-block; margin-left: 12px; font-size: .875rem; font-stretch: 100%; }
 .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: end; }
 ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 
