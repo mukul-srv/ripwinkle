@@ -393,6 +393,10 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 }
 /* a short window: the same parts, closer */
 @media (min-width: 1000px) and (min-height: 650px) and (max-height: 820px) {
+  .head > div { padding-block: 4px; }
+  .head .stats { margin-top: 2px; }
+  .stats li { flex-direction: row; align-items: baseline; gap: 6px; }
+  .stats b { font-size: 1.3rem; }
   .need.tk { padding: 18px; gap: 8px; }
   .passes { gap: 10px; }
   .pass { padding: 8px 12px; gap: 4px; border-radius: 22px; }
