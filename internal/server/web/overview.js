@@ -143,8 +143,8 @@ function ended(list) {
       share(RESULTS.map((s) => [s, sum(s)]))),
     h('ul', { class: 'results' }, RESULTS.map((s) => h('li', {}, h('span', { class: 'badge ' + s }, icon(s)),
       runs(sum(s), { status: s }, `${s} runs`), ` ${s}`))),
-    h('p', { class: 'muted' }, 'Links open all runs with that result, of any age.'),
     minutes.length > 0 && h('details', { 'data-key': 'minutes' }, h('summary', {}, 'Per minute'),
+      h('p', { class: 'muted' }, 'The links above open all runs with that result, of any age.'),
       panel('Ended per minute', {},
         table(['Minute', ...RESULTS], minutes.map((m) => [new Date(m).toLocaleTimeString(), ...RESULTS.map((s) => String(count(m, s)))])))));
 }

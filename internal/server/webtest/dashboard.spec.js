@@ -370,7 +370,10 @@ test('no page scrolls on a desktop screen', async ({ page }) => {
 const fits = (panel) => panel.evaluate((el) => el.scrollHeight - el.clientHeight);
 
 test('five queues fit the overview', async ({ page }) => {
-  for (const queue of ['q-a', 'q-b', 'q-c']) await call('/v1/runs', 'POST', { workflow: 'fit', queue });
+  // two workflows each: the longest word a card says
+  for (const queue of ['q-a', 'q-b', 'q-c']) {
+    for (const workflow of ['fit', 'fit-more']) await call('/v1/runs', 'POST', { workflow, queue });
+  }
   await logIn(page);
   const queues = page.getByRole('region', { name: 'Queues', exact: true });
   for (const size of SCREENS.slice(0, 2)) {
@@ -518,7 +521,10 @@ test('a dialog closes on Escape, sends once, and keeps its runs over a refresh',
   await page.getByLabel('Select run ' + chosen).check();
   const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
   const dialog = page.getByRole('dialog');
-  await cancel.click();
+  // by the keyboard: Safari does not focus a button that is clicked
+  await cancel.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await expect(cancel).toBeFocused();
@@ -540,7 +546,8 @@ test('a refresh keeps the scroll, focus and selection of a panel', async ({ page
   await expect(rows(page)).toHaveCount(50);
   const box = rows(page).nth(20).getByRole('checkbox');
   const name = await box.getAttribute('aria-label');
-  await box.check();
+  await box.focus();
+  await page.keyboard.press('Space');
   const panel = page.getByRole('region', { name: 'Runs', exact: true });
   const at = await panel.evaluate((el) => el.scrollTop);
   expect(at).toBeGreaterThan(0);

@@ -89,7 +89,7 @@ export function runPage(id) {
   const actions = h('div', { class: 'buttons' });
   const title = heading('Run');
   const why = h('p', { class: 'why' });
-  const noRetry = h('p', { hidden: true }, 'Retry is not possible, because this run started to undo its steps. Fork it instead.');
+  const noRetry = h('p', { hidden: true }, 'No retry: this run started to undo its steps. Fork it instead.');
   const acts = h('div', { class: 'acts', hidden: true }, actions, noRetry);
   const head = h('section', { class: 'tk head filled' }, h('div', {}, title, why), acts);
   let rows = [];

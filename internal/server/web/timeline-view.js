@@ -7,7 +7,7 @@ import { badge, h, payload, pretty, runHash, runLink, sync, when } from './dom.j
 import { build, length, pick, scale } from './timeline.js';
 
 const PAGE = 500; // rows
-const ROW = 28;
+const ROW = 24;
 const HEAD = 34; // of the chart, for worker names and fold lengths
 const KINDS = {
   queue: 'queue wait', attempt: 'attempt', retry: 'retry delay', sleep: 'sleep', signal: 'signal wait',
@@ -76,10 +76,10 @@ function chart(t, rows, select) {
     }
     const pickRow = () => select(row.id);
     names.append(svg('g', { class: 'pick', onclick: pickRow },
-      text((row.undo ? 'undo ' : '') + label(row), { x: 0, y: y + 19 })));
+      text((row.undo ? 'undo ' : '') + label(row), { x: 0, y: y + 17 })));
     row.segments.forEach((s, i) => {
       const bar = svg('rect', {
-        ...span(x(s.from), x(s.to), 0.008), y: y + 3, height: ROW - 6, rx: 8,
+        ...span(x(s.from), x(s.to), 0.008), y: y + 3, height: ROW - 6, rx: 7,
         class: `bar ${s.kind}${failed(row, i) ? ' failed' : ''}${s.open ? ' open' : ''}`,
       }, title(`${label(row)}: ${KINDS[s.kind]} ${s.open ? 'not over yet' : length(s.to - s.from)}`));
       const child = s.kind === 'child' && row.events[0].data?.child_run_id;
