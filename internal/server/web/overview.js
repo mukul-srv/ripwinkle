@@ -10,8 +10,10 @@ const STATUSES = ['queued', 'running', 'waiting', 'blocked', 'dead'];
 const RESULTS = ['succeeded', 'dead', 'cancelled', 'continued'];
 const DUE = 'queued,waiting'; // the list has no filter for "due"
 
-function runs(text, query, label) {
-  return h('a', { href: '#/runs?' + new URLSearchParams(query), 'data-key': label, 'aria-label': `${text} ${label}` }, String(text));
+// word, when given, is part of the link: a short number alone would need a wide gap for its target
+function runs(n, query, label, word) {
+  return h('a', { href: '#/runs?' + new URLSearchParams(query), 'data-key': label, 'aria-label': `${n} ${label}` },
+    word ? `${n} ${word}` : String(n));
 }
 
 // the dead list counts without dismissed runs
@@ -55,20 +57,20 @@ function needsAction({ queues, unserved, outbox }, stuck) {
     h('p', { class: 'num', 'aria-hidden': 'true' }, String(things)),
     h('p', { class: 'title' }, things === 0 ? 'Nothing needs you' : h('span', { class: 'vh' }, `${things} `),
       things === 1 ? 'run needs you' : things > 1 && 'runs need you'),
-    h('p', {}, runs(dead, { view: 'action', status: 'dead' }, 'dead runs'), ' dead, ',
-      runs(blocked, { view: 'action', status: 'blocked' }, 'blocked runs'), ' blocked, ',
+    h('p', {}, runs(dead, { view: 'action', status: 'dead' }, 'dead runs', 'dead'), ', ',
+      runs(blocked, { view: 'action', status: 'blocked' }, 'blocked runs', 'blocked'), ', ',
       h('strong', {}, String(noWorker)), ' with no worker'),
     panel('Runs that need action', { class: 'items' },
+      unserved.length > 0 && [h('p', {}, 'No worker: due runs that no worker has asked for in the last 60 s.'),
+        h('ul', { class: 'stack' }, unserved.map((u) => h('li', {},
+          runs(u.runs, { queue: u.queue, workflow: u.workflow, status: DUE }, `unserved runs of ${u.workflow} on ${u.queue}`),
+          ` of ${u.workflow} on queue ${u.queue}, the oldest waits `, live(unservedKey(u), duration(u.oldest_due_ms)))))],
       h('ul', { class: 'stack' }, stuck.map((r) => h('li', {}, h('a', { class: 'stub', href: runHash(r.id), 'data-key': 'stub ' + r.id },
         h('b', {}, r.workflow),
         h('em', { class: 'badge ' + r.status }, icon(r.status), `${r.status}, `, live(r.id, since(r))),
         h('span', {}, errorText(r.error_preview) || `on queue ${r.queue}`))))),
       dead + blocked > stuck.length && stuck.length > 0 &&
         h('p', {}, h('a', { href: '#/runs?view=action', 'data-key': 'all action' }, `All ${dead + blocked} runs that need action`)),
-      unserved.length > 0 && [h('p', {}, 'No worker: due runs that no worker has asked for in the last 60 s.'),
-        h('ul', { class: 'stack' }, unserved.map((u) => h('li', {},
-          runs(u.runs, { queue: u.queue, workflow: u.workflow, status: DUE }, `unserved runs of ${u.workflow} on ${u.queue}`),
-          ` of ${u.workflow} on queue ${u.queue}, the oldest waits `, live(unservedKey(u), duration(u.oldest_due_ms)))))],
       outbox > 0 && h('p', {}, `${outbox} messages wait to be delivered to other shards.`)));
 }
 
@@ -155,7 +157,7 @@ function ended(list) {
     h('div', { class: 'top' }, h('p', { class: 'num' }, String(RESULTS.reduce((n, s) => n + sum(s), 0))),
       share(RESULTS.map((s) => [s, sum(s)]))),
     h('ul', { class: 'results' }, RESULTS.map((s) => h('li', {}, h('span', { class: 'badge ' + s }, icon(s)),
-      runs(sum(s), { status: s }, `${s} runs`), ` ${s}`))),
+      runs(sum(s), { status: s }, `${s} runs`, s)))),
     minutes.length > 0 && h('details', { 'data-key': 'minutes' }, h('summary', {}, 'Per minute'),
       h('p', { class: 'muted' }, 'The links above open all runs with that result, of any age.'),
       panel('Ended per minute', {},

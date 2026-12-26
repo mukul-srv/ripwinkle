@@ -146,13 +146,14 @@ export function runsPage(params, forced) {
     for (const b of bulkButtons) b.disabled = route.job || !selected.size;
   }
 
+  const detail = (r) => errorText(r.error_preview) || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`);
   const list = table([
     ['State', (r) => [badge(r.status), r.dismissed_at && h('span', { class: 'muted' }, ' dismissed')]],
     ['Workflow', (r) => r.workflow],
     ['Queue', (r) => r.queue],
     ['ID', (r) => runLink(r.id)],
     ['Created', (r) => when(r.created_at)],
-    ['Detail', (r) => errorText(r.error_preview) || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`)],
+    ['Detail', detail],
   ], canWrite() ? { selected, onSelect: () => { everything = false; drawSelection(); } } : {});
 
   const newer = h('button', { type: 'button', onclick: () => go(address(chosen, cursors.slice(0, -1))) }, 'Newer');
@@ -187,6 +188,7 @@ export function runsPage(params, forced) {
     shownIDs = ids;
     list.update(rows);
     list.el.hidden = !rows.length;
+    list.el.classList.toggle('nodetail', !rows.some(detail));
     bar.hidden = !canWrite() || !rows.length;
     older.hidden = !next;
     drawSelection();
