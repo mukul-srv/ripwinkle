@@ -85,22 +85,37 @@ function chart(t, rows, select) {
     });
   });
   const el = h('div', { class: 'chart', 'aria-hidden': 'true' }, svg('svg', { width: '100%', height }, names, plot));
-  new ResizeObserver(() => fit(plot)).observe(el);
+  // a chart that was replaced gets one more notice, for its size of zero
+  new ResizeObserver((_, observer) => (el.isConnected ? fit(plot) : observer.disconnect())).observe(el);
   return el;
 }
 
-// fit cuts a worker name that is longer than the room up to the next claim. The
-// list below and the title of the band have it whole.
+// fit cuts a worker name that is longer than the room up to the next claim; the
+// last one first moves left, if the name before it leaves the space. The list
+// below and the title of the band have it whole.
 function fit(plot) {
-  const width = plot.getBoundingClientRect().width;
+  // not the bounding box: WebKit takes the names that stick out into it
+  const width = plot.width.baseVal.value;
   if (!width) return;
+  let end = 0; // of the name before
   for (const el of plot.querySelectorAll('text.worker')) {
     el.ripwinkleName ??= el.textContent;
     el.textContent = el.ripwinkleName;
-    const room = (el.dataset.to - el.dataset.from) * width - el.getAttribute('dx') - 4;
+    el.setAttribute('x', percent(Number(el.dataset.from)));
+    el.setAttribute('dx', 6);
+    el.removeAttribute('text-anchor');
+    const room = (el.dataset.to - el.dataset.from) * width - 10;
+    const full = el.getComputedTextLength();
+    if (el.dataset.to === '1' && full > room && width - full - 4 >= end) {
+      el.setAttribute('x', '100%');
+      el.setAttribute('dx', -4);
+      el.setAttribute('text-anchor', 'end');
+      continue;
+    }
     for (let n = el.ripwinkleName.length - 1; n > 0 && el.getComputedTextLength() > room; n--) {
       el.textContent = el.ripwinkleName.slice(0, n) + '\u2026';
     }
+    end = el.dataset.from * width + 12 + el.getComputedTextLength();
   }
 }
 
@@ -156,26 +171,27 @@ function runRow(runID, row) {
 
 const spent = ({ segments }) => (segments.length ? segments[segments.length - 1].to - segments[0].from : 0);
 
-// meter is the time of a step against the longest one.
-const meter = (share, state) => svg('svg', { class: 'dur ' + state, 'aria-hidden': 'true' },
-  svg('rect', { width: percent(Math.max(share, 0.02)), height: '100%', rx: 3 }));
+// meter is the time of a step against the longest one; paint sets its width.
+const meter = (ms, state) => svg('svg', { class: 'dur ' + state, 'aria-hidden': 'true', 'data-ms': ms },
+  svg('rect', { height: '100%', rx: 3 }));
 
-function stepRow(runID, row, forkFrom, select, longest) {
+function stepRow(runID, row, forkFrom, select) {
   const [first] = row.events;
   const last = row.events[row.events.length - 1];
   const segments = row.segments;
   const total = spent(row);
   const tries = segments.filter((s) => ['attempt', 'undo', 'gateway'].includes(s.kind)).length;
   const child = row.events.find((e) => e.data?.child_run_id)?.data.child_run_id;
+  const note = [tries > 1 ? `${tries} attempts` : '',
+    row.undo ? 'compensation' : '', row.superseded ? 'superseded by a retry' : ''].filter(Boolean).join(' · ');
   const other = (name, to) => h('button', { type: 'button', 'data-key': `go ${row.id} ${to.id}`, onclick: () => select(to.id) },
     `${name} ${label(to)}`);
   return h('li', { class: row.superseded && 'superseded' },
     h('details', { 'data-key': 'row ' + row.id },
       h('summary', {}, h('strong', {}, label(row)), ' ', badge(row.state), ' ',
         total > 0 && h('b', { class: 'time' }, length(total)), ' ',
-        h('span', { class: 'muted' }, [tries > 1 ? `${tries} attempts` : '',
-          row.undo ? 'compensation' : '', row.superseded ? 'superseded by a retry' : ''].filter(Boolean).join(' · ')),
-        total > 0 && longest > 0 && meter(total / longest, row.state)),
+        note && h('span', { class: 'muted note' }, note),
+        total > 0 && meter(total, row.state)),
       h('div', { class: 'muted' }, `${last.type.replaceAll('_', ' ')} · ${when(first.created_at)}`),
       segments.length > 0 && h('ul', {}, segments.map((s, i) => h('li', {},
         `${KINDS[s.kind]}: ${s.open ? 'not over yet' : length(s.to - s.from)}${failed(row, i) ? ', failed' : ''}`))),
@@ -187,7 +203,7 @@ function stepRow(runID, row, forkFrom, select, longest) {
       }, `Fork from step ${row.seq}`),
       row.replaced.length > 0 && h('details', { 'data-key': 'replaced ' + row.id },
         h('summary', {}, `Superseded (${row.replaced.length})`),
-        h('ol', { class: 'plain' }, row.replaced.map((r) => stepRow(runID, { ...r, replaced: [] }, null, select, longest))))));
+        h('ol', { class: 'plain' }, row.replaced.map((r) => stepRow(runID, { ...r, replaced: [] }, null, select))))));
 }
 
 // timelineView draws into box. draw returns the rows, for the open waits.
@@ -234,9 +250,13 @@ export function timelineView(runID, chartBox, box, forkFrom) {
       return [
         heading && ['unwind', '', () => h('h3', {}, 'Unwind')],
         [String(row.id), signature, () => h('div', { class: 'card' }, h('ol', { class: 'plain' },
-          row.seq == null ? runRow(runID, row) : stepRow(runID, row, canFork && forkFrom, select, longest)))],
+          row.seq == null ? runRow(runID, row) : stepRow(runID, row, canFork && forkFrom, select)))],
       ];
     }));
+    // also in the rows that were kept: the longest step can have changed
+    for (const el of list.querySelectorAll('.dur')) {
+      el.firstChild.setAttribute('width', percent(Math.max(Math.min(el.dataset.ms / longest, 1), 0.02)));
+    }
     const hidden = t.rows.length - rows.length;
     sync(more, [hidden > 0 && ['more', String(hidden), () => h('button', {
       type: 'button', 'data-key': 'more rows', onclick: () => { limit += PAGE; paint(); },
