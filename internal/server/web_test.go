@@ -16,7 +16,13 @@ func TestDashboardAssets(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		return w
 	}
-	kinds := map[string]string{".html": "text/html", ".js": "text/javascript", ".css": "text/css"}
+	kinds := map[string]string{".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+		".woff2": "font/woff2", ".txt": "text/plain"}
+	for _, want := range []string{"default-src 'none'", "script-src 'self'", "style-src 'self'", "font-src 'self'"} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP lacks %q", want)
+		}
+	}
 	files := 0
 	err := fs.WalkDir(web, "web", func(file string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
