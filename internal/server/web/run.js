@@ -2,9 +2,9 @@
 
 import { api, canWrite, newKey, rounded, runPath } from './api.js';
 import {
-  act, alive, ask, badge, h, heading, jsonText, loading, main, panel, payload, runHash, runLink, say, serial, sync, when,
+  act, alive, ask, badge, h, heading, icon, jsonText, loading, main, panel, payload, runHash, runLink, say, serial, sync, when,
 } from './dom.js';
-import { timelineView } from './timeline-view.js';
+import { legend, timelineView } from './timeline-view.js';
 
 // What can be done to a run, here and in bulk.
 export const ACTIONS = {
@@ -37,10 +37,16 @@ const TITLES = {
   succeeded: 'succeeded', dead: 'died', cancelled: 'was cancelled', continued: 'continued',
 };
 
-// undone tells that a retry is refused because an unwind started: a run that
-// died by crashes resumes its unwind instead.
-const undone = (run, events) => run.status === 'dead' && run.error?.code !== 'max_crashes' &&
-  events.some((e) => e.type === 'unwind_started');
+// undone tells that the server refuses a retry as compensated: the run is dead,
+// an unwind started, and it did not die by crashes (its last crash is under its
+// epoch). A blocked run, or one that crashed, resumes its unwind instead.
+const undone = (run, events) => run.status === 'dead' && run.unwind_at != null &&
+  !events.some((e) => e.type === 'run_crashed' && e.epoch === run.epoch);
+
+// forkPoint is the latest step a fork of such a run can start at and keep what
+// is before: the first that failed or has a compensation.
+const forkPoint = (run, rows) => Math.min(run.unwind_at, ...rows.filter((r) => r.seq != null && !r.undo && !r.superseded &&
+  (r.state === 'failed' || r.events.some((e) => e.data?.undo === true))).map((r) => r.seq));
 
 // reason is the one sentence under the name of the run.
 function reason(run, rows) {
@@ -83,7 +89,7 @@ export function runPage(id) {
   const actions = h('div', { class: 'buttons' });
   const title = heading('Run');
   const why = h('p', { class: 'why' });
-  const noRetry = h('p', { hidden: true }, 'Retry is not possible, because earlier steps of this run were undone. Fork from before them instead.');
+  const noRetry = h('p', { hidden: true }, 'Retry is not possible, because this run started to undo its steps. Fork it instead.');
   const acts = h('div', { class: 'acts', hidden: true }, actions, noRetry);
   const head = h('section', { class: 'tk head filled' }, h('div', {}, title, why), acts);
   let rows = [];
@@ -143,6 +149,7 @@ export function runPage(id) {
   const forkFrom = (seq) => { from.value = seq; from.focus(); forkForm.scrollIntoView(); };
   const picture = h('div', {});
   const draw = timelineView(id, picture, steps, forkFrom);
+  const kinds = legend();
 
   let againKey = '';
   async function startAgain() {
@@ -166,9 +173,7 @@ export function runPage(id) {
     const has = (what) => ACTIONS[what].can(run);
     const forceable = ['queued', 'waiting', 'blocked'].includes(run.status);
     const lost = undone(run, events);
-    // a fork must start at or before the first step that was undone
-    const seqs = rows.filter((r) => r.undoneBy?.length && !r.superseded).map((r) => r.seq);
-    const at = seqs.length ? Math.min(...seqs) : 0;
+    const at = lost ? forkPoint(run, rows) : 0;
     noRetry.hidden = !lost;
     sync(actions, [
       lost && ['fork', String(at), () => h('button', {
@@ -242,9 +247,10 @@ export function runPage(id) {
     drawSummary();
     const items = draw(run, events, canWrite());
     rows = items;
+    kinds.hidden = !picture.querySelector('.chart');
     head.className = `tk head filled ${run.status}`;
     const name = `${run.workflow} ${TITLES[run.status] || run.status}`;
-    if (title.dataset.name !== name) title.replaceChildren(h('span', { class: 'vh' }, 'Run: '), name);
+    if (title.dataset.name !== name) title.replaceChildren(icon(run.status), h('span', { class: 'vh' }, 'Run: '), name);
     title.dataset.name = name;
     sync(why, [['why', JSON.stringify([run.status, run.error, run.worker_id, run.waiting_for, events.length]),
       () => h('span', {}, reason(run, items))]]);
@@ -283,7 +289,7 @@ export function runPage(id) {
 
   main.replaceChildren(head, h('div', { class: 'split' },
     h('div', {},
-      panel('Timeline', { class: 'timeline' }, h('h2', { class: 'vh' }, 'Timeline'), picture),
+      h('section', { class: 'timeline' }, h('h2', {}, 'Timeline'), panel('Timeline', {}, picture), kinds),
       panel('Run details', { class: 'facts' }, summary, data, children.section, sent.section)),
     h('div', {}, panel('Steps', { class: 'steps' }, signalForm, waits.section, h('h2', {}, 'Steps'), steps, forkForm))));
   return { refresh: serial(load) };

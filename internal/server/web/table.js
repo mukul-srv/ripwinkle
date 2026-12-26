@@ -21,7 +21,7 @@ export function table(columns, { selected, onSelect } = {}) {
         onSelect();
       },
     });
-    return h('tr', {}, box && h('td', {}, box), columns.map(([label]) => h('td', { 'data-label': label })));
+    return h('tr', {}, box && h('td', {}, h('label', { class: 'tick' }, box)), columns.map(([label]) => h('td', { 'data-label': label })));
   }
 
   function update(next) {

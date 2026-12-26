@@ -55,15 +55,20 @@ async function show() {
 }
 
 let tallied = 0;
-// tally shows beside Runs how many need action.
+// count shows beside Runs how many need action.
+function count({ queues }) {
+  tallied = Date.now();
+  const n = queues.reduce((sum, q) => sum + (q.runs.dead || 0) + (q.runs.blocked || 0), 0);
+  $('need').textContent = n || '';
+  $('need-words').textContent = n ? `${n} need action` : '';
+}
+
+// tally reads the number, unless the page shown has just done so.
 async function tally() {
   if (!stream || Date.now() - tallied < 5000) return;
   tallied = Date.now();
   try {
-    const { queues } = await api('/v1/overview');
-    const n = queues.reduce((sum, q) => sum + (q.runs.dead || 0) + (q.runs.blocked || 0), 0);
-    $('need').textContent = n || '';
-    $('need-words').textContent = n ? `${n} need action` : '';
+    count(await api('/v1/overview'));
   } catch {
     // the page itself reports a server that is away
   }
@@ -75,7 +80,6 @@ function lost(away) {
 }
 
 async function refresh(force) {
-  void tally();
   const n = route.n;
   try {
     await view?.refresh(force);
@@ -85,6 +89,8 @@ async function refresh(force) {
     for (const el of main.querySelectorAll('.loading')) el.textContent = 'Could not load. Trying again.';
     failed(err);
     pollFailed = view !== null;
+  } finally {
+    void tally();
   }
 }
 
@@ -175,7 +181,7 @@ async function start() {
   await show();
 }
 
-Object.assign(app, { failed, login, show, refresh });
+Object.assign(app, { failed, login, show, refresh, count });
 
 // mayLeave asks before a running bulk action is stopped by leaving the page.
 const mayLeave = () => ask('A bulk action is still running. Leave and stop it?', 'Leave');

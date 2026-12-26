@@ -1,7 +1,9 @@
 // The limits of each queue, with what is on it now.
 
 import { api, canWrite, rounded } from './api.js';
-import { act, alive, command, h, heading, loading, main, panel, say, serial, startCommand, sync } from './dom.js';
+import {
+  act, alive, app, command, h, heading, icon, loading, main, panel, say, serial, startCommand, sync,
+} from './dom.js';
 import { queueNumbers } from './overview.js';
 
 const LIMITS = [['max_running', 'Max running'], ['max_running_per_key', 'Max running per key'],
@@ -25,8 +27,11 @@ function queueForm(name) {
     }
     paused.checked = paused.defaultChecked = q.paused;
     state.el.className = `tk filled ${q.paused ? 'paused' : 'ok'}`;
+    const word = q.paused ? 'paused' : 'open';
+    if (mark.textContent !== word) mark.replaceChildren(icon(q.paused ? 'paused' : 'ok'), word);
   };
   const now = h('div', {});
+  const mark = h('span', {});
   state.draw = (health) => sync(now, [['now', JSON.stringify(health || null), () => queueNumbers(name, health)]]);
   state.el = h('form', {
     class: 'tk filled ok',
@@ -51,23 +56,24 @@ function queueForm(name) {
         if (here()) say(`Saved ${name}.`);
       });
     },
-  }, h('h2', {}, name), now,
-  h('div', { class: 'row' }, inputs.map(([, label, el]) => h('label', {}, label, el))),
+  }, h('h2', {}, name, mark), now,
+  h('div', { class: 'limits' }, inputs.map(([, label, el]) => h('label', {}, label, el))),
   h('div', { class: 'row' }, h('label', { class: 'check' }, paused, 'Paused'), canWrite() && h('button', {}, 'Save')));
   return state;
 }
 
 export function queuesPage() {
   const here = alive();
-  const box = panel('Queues', { class: 'grid' }, loading());
+  const box = panel('Queues', { class: 'grid queues' }, loading());
   const forms = new Map(); // by queue; a form someone is editing is not overwritten
   main.replaceChildren(heading('Queues'), box);
   return {
     refresh: serial(async () => {
       const [{ queues }, overview] = await Promise.all([api('/v1/queues'),
         // the limits stay editable when the counts cannot be read, as with a shard down
-        api('/v1/overview').catch(() => ({ queues: [] }))]);
+        api('/v1/overview').catch(() => null)]);
       if (!here()) return;
+      if (overview) app.count(overview);
       if (!queues.length) {
         forms.clear();
         return box.replaceChildren(h('div', { class: 'sheet' }, h('p', {}, 'No queues yet. A queue appears when a run is started on it:'),
@@ -82,7 +88,7 @@ export function queuesPage() {
           box.append(form.el);
         }
         if (!form.dirty) form.fill(q);
-        form.draw(overview.queues.find((o) => o.queue === q.name));
+        form.draw(overview?.queues.find((o) => o.queue === q.name));
       }
     }),
   };

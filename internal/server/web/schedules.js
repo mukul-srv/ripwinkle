@@ -3,7 +3,7 @@
 
 import { api, canWrite, newKey, rounded } from './api.js';
 import {
-  act, alive, ask, command, h, heading, jsonText, loading, main, panel, payload, runLink, say, serial, sync, when,
+  act, alive, ask, badge, command, h, heading, jsonText, loading, main, panel, payload, runLink, say, serial, sync, when,
 } from './dom.js';
 
 const INEXACT = 'A schedule has a number this browser cannot keep exactly. Change schedules with another client.';
@@ -30,7 +30,7 @@ const put = (name, { cron, workflow, queue, overlap, paused }, input) => api(pat
 
 export function schedulesPage() {
   const here = alive();
-  const box = panel('Schedules', { class: 'grid' }, loading());
+  const box = panel('Schedules', { class: 'grid schedules' }, loading());
   const keys = new Map(); // of runs not yet known to be started, by request
 
   const name = h('input', { required: true, autocomplete: 'off' });
@@ -124,8 +124,8 @@ export function schedulesPage() {
 
   function card(sc) {
     const row = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
-    return h('div', { class: `tk filled ${sc.paused ? 'paused' : 'running'}` },
-      h('h2', {}, sc.name, sc.paused && [' ', h('span', { class: 'badge waiting' }, 'paused')]),
+    return h('div', { class: `tk filled ${sc.paused ? 'paused' : 'ok'}` },
+      h('h2', {}, sc.name, ' ', badge(sc.paused ? 'paused' : 'active')),
       h('dl', {}, row('Cron', sc.cron), row('Workflow', sc.workflow), row('Queue', sc.queue), row('Overlap', sc.overlap),
         row('Next time', sc.paused ? 'none while paused' : when(sc.next_at)),
         row('Last run', sc.last_run_id ? runLink(sc.last_run_id) : 'none')),

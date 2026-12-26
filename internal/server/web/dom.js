@@ -7,7 +7,7 @@ export const $ = (id) => document.getElementById(id);
 export const main = $('main');
 
 // app is what the pages need from the router, which fills it.
-export const app = { failed: null, login: null, show: null, refresh: null };
+export const app = { failed: null, login: null, show: null, refresh: null, count: null };
 
 // The page on screen. job is set while a bulk action runs.
 export const route = { n: 0, job: false };
@@ -39,7 +39,38 @@ export function duration(ms) {
   if (s < 7200) return `${Math.floor(s / 60)} min`;
   return s < 172800 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`;
 }
-export const badge = (s) => h('span', { class: 'badge ' + s }, s);
+// Each state has a shape besides its word and colour.
+const SHAPES = {
+  ok: 'M2 6.5l3 3 5-7', active: 'M3 2l7 4-7 4z', waiting: 'M6 1a5 5 0 1 0 .1 0M6 3.5V6l2 1.5', bad: 'M2.5 2.5l7 7m0-7l-7 7',
+  blocked: 'M4 1h4l3 3v4l-3 3H4L1 8V4zM3.5 6h5', idle: 'M2 6h8',
+};
+const SHAPE_OF = {
+  ok: 'ok', succeeded: 'ok', completed: 'ok', read: 'ok', active: 'active', running: 'active', queued: 'waiting',
+  waiting: 'waiting', pending: 'waiting', unread: 'waiting', unserved: 'waiting', dead: 'bad', failed: 'bad',
+  blocked: 'blocked', full: 'blocked',
+};
+export function icon(state) {
+  const shape = SHAPE_OF[state] || 'idle';
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [k, v] of Object.entries({ class: 'icon', viewBox: '0 0 12 12', 'aria-hidden': 'true', 'data-icon': shape })) el.setAttribute(k, v);
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', SHAPES[shape]);
+  el.append(path);
+  return el;
+}
+export const badge = (s) => h('span', { class: 'badge ' + s }, icon(s), s);
+
+// errorText is the message of an error preview: the start of the stored JSON,
+// which may be cut. Without a message the text is shown as it is.
+export function errorText(preview) {
+  const found = /"message"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(preview || '');
+  if (!found) return preview;
+  try {
+    return JSON.parse(`"${found[1]}"`) || preview;
+  } catch {
+    return found[1]; // cut inside an escape
+  }
+}
 export const runHash = (id) => '#/run/' + encodeURIComponent(id);
 export const runLink = (id) => h('a', { href: runHash(id), 'data-key': 'run ' + id }, id);
 export const loading = () => h('p', { class: 'loading' }, 'Loading...');
@@ -85,9 +116,27 @@ export function sync(box, items) {
 
 // panel is a part that scrolls on its own, reachable with the keyboard.
 export const panel = (name, attrs, ...children) => h('div', {
-  role: 'region', 'aria-label': name, tabindex: '0', 'data-scroll': name, 'data-key': 'panel ' + name,
+  role: 'region', 'aria-label': name, 'data-scroll': name, 'data-key': 'panel ' + name,
   ...attrs, class: 'panel ' + (attrs.class || ''),
 }, ...children);
+
+// A panel that really scrolls is reachable with the keyboard, and marked while
+// more is below.
+let due = 0;
+const later = () => { due ||= requestAnimationFrame(measure); };
+const sizes = new ResizeObserver(later);
+function measure() {
+  due = 0;
+  for (const el of main.querySelectorAll('.panel')) {
+    for (const part of [el, ...el.children]) sizes.observe(part);
+    const scrolls = el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+    if (scrolls) el.setAttribute('tabindex', '0');
+    else if (document.activeElement !== el) el.removeAttribute('tabindex');
+    el.toggleAttribute('data-more', scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+  }
+}
+new MutationObserver(later).observe(main, { childList: true, subtree: true, attributeFilter: ['open', 'hidden'] });
+main.addEventListener('scroll', later, true);
 
 // ask opens a dialog. It answers false when the person goes back, else the
 // typed value of field, or true without one.

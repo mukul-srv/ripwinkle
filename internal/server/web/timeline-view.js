@@ -7,8 +7,8 @@ import { badge, h, payload, pretty, runHash, runLink, sync, when } from './dom.j
 import { build, length, pick, scale } from './timeline.js';
 
 const PAGE = 500; // rows
-const ROW = 36;
-const HEAD = 40; // of the chart, for worker names and fold lengths
+const ROW = 28;
+const HEAD = 34; // of the chart, for worker names and fold lengths
 const KINDS = {
   queue: 'queue wait', attempt: 'attempt', retry: 'retry delay', sleep: 'sleep', signal: 'signal wait',
   gateway: 'gateway call', child: 'child run', undo: 'compensation',
@@ -31,10 +31,10 @@ const label = (row) => (row.seq == null ? row.name : `${row.seq}. ${row.name}`);
 // tear is the torn edge of the pass of a worker that crashed (to -1, into the
 // left side of it) or that took over (to 1).
 function tear(at, to, height) {
-  const teeth = Math.ceil((height - 14) / 12);
-  const points = Array.from({ length: teeth + 1 }, (_, i) => `L${to * (i % 2 ? 10 : 3)} ${Math.min(height - 14, i * 12)}`);
-  return svg('svg', { x: percent(at), y: 14, width: 1, height: height - 14, class: 'tear' },
-    svg('path', { d: `M0 0 ${points.join(' ')} L0 ${height - 14}` }));
+  const teeth = Math.ceil((height - 12) / 12);
+  const points = Array.from({ length: teeth + 1 }, (_, i) => `L${to * (i % 2 ? 10 : 3)} ${Math.min(height - 12, i * 12)}`);
+  return svg('svg', { x: percent(at), y: 12, width: 1, height: height - 12, class: 'tear' },
+    svg('path', { d: `M0 0 ${points.join(' ')} L0 ${height - 12}` }));
 }
 
 // an attempt that a retry delay follows, or that ended its step badly, failed
@@ -54,17 +54,17 @@ function chart(t, rows, select) {
     const from = x(claim.from);
     const to = x(claim.to);
     plot.append(svg('g', { class: 'claim' + (claim.crashed ? ' crashed' : '') },
-      svg('rect', { ...span(from, to, 0.004), y: 14, height: height - 14, class: i % 2 ? 'band odd' : 'band' },
+      svg('rect', { ...span(from, to, 0.004), y: 12, height: height - 12, class: i % 2 ? 'band odd' : 'band' },
         title(`${claim.worker}, epoch ${claim.epoch}${claim.crashed ? ', crashed' : ''}${claim.approximate ? ', end is approximate' : ''}`)),
-      svg('line', { x1: percent(to), x2: percent(to), y1: 14, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
+      svg('line', { x1: percent(to), x2: percent(to), y1: 12, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
       claim.crashed && tear(to, -1, height),
       t.claims[i - 1]?.crashed && tear(from, 1, height),
-      text(claim.crashed ? (narrow ? 'crashed' : `${claim.worker} (crashed)`) : claim.worker, { x: percent(from), dx: 14, y: 31 })));
+      text(claim.crashed ? (narrow ? 'crashed' : `${claim.worker} (crashed)`) : claim.worker, { x: percent(from), dx: 14, y: 26 })));
   }
   for (const fold of folds) {
     plot.append(svg('g', { class: 'fold' },
-      svg('rect', { ...span(fold.x0, fold.x1, 0), y: 14, height: height - 14 }, title(`${length(fold.ms)} idle, folded`)),
-      text(length(fold.ms), { x: percent((fold.x0 + fold.x1) / 2), y: 12, 'text-anchor': 'middle' })));
+      svg('rect', { ...span(fold.x0, fold.x1, 0), y: 12, height: height - 12 }, title(`${length(fold.ms)} idle, folded`)),
+      text(length(fold.ms), { x: percent((fold.x0 + fold.x1) / 2), y: 10, 'text-anchor': 'middle' })));
   }
   let unwinding = false;
   drawn.forEach((row, n) => {
@@ -76,10 +76,10 @@ function chart(t, rows, select) {
     }
     const pickRow = () => select(row.id);
     names.append(svg('g', { class: 'pick', onclick: pickRow },
-      text((row.undo ? 'undo ' : '') + label(row), { x: 0, y: y + 23 })));
+      text((row.undo ? 'undo ' : '') + label(row), { x: 0, y: y + 19 })));
     row.segments.forEach((s, i) => {
       const bar = svg('rect', {
-        ...span(x(s.from), x(s.to), 0.008), y: y + 4, height: ROW - 8, rx: 9,
+        ...span(x(s.from), x(s.to), 0.008), y: y + 3, height: ROW - 6, rx: 8,
         class: `bar ${s.kind}${failed(row, i) ? ' failed' : ''}${s.open ? ' open' : ''}`,
       }, title(`${label(row)}: ${KINDS[s.kind]} ${s.open ? 'not over yet' : length(s.to - s.from)}`));
       const child = s.kind === 'child' && row.events[0].data?.child_run_id;
@@ -88,11 +88,13 @@ function chart(t, rows, select) {
         : svg('g', { class: 'pick', onclick: pickRow }, bar));
     });
   });
-  return h('div', { class: 'chart', 'aria-hidden': 'true' },
-    svg('svg', { width: '100%', height }, names, plot),
-    h('div', { class: 'row muted legend' }, Object.entries(KINDS).map(([kind, name]) => h('span', {},
-      svg('svg', { width: 10, height: 10, class: 'plot' }, svg('rect', { width: 10, height: 10, class: 'bar ' + kind })), ' ' + name))));
+  return h('div', { class: 'chart', 'aria-hidden': 'true' }, svg('svg', { width: '100%', height }, names, plot));
 }
+
+// legend names the colours of the chart. It stays in sight while the chart scrolls.
+export const legend = () => h('div', { class: 'row muted legend', 'aria-hidden': 'true', hidden: true },
+  Object.entries(KINDS).map(([kind, name]) => h('span', {},
+    svg('svg', { width: 10, height: 10, class: 'plot' }, svg('rect', { width: 10, height: 10, class: 'bar ' + kind })), ' ' + name)));
 
 // events shows the events of a row. A value that the server left out of the
 // list, being large, is fetched when the row is opened.

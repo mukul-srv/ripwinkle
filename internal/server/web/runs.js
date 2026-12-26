@@ -3,7 +3,7 @@
 
 import { api, canWrite, newKey, runPath } from './api.js';
 import {
-  act, alive, app, ask, badge, command, h, heading, jsonText, loading, main, panel, route, runHash, runLink, say, serial,
+  act, alive, app, ask, badge, command, errorText, h, heading, jsonText, loading, main, panel, route, runHash, runLink, say, serial,
   startCommand, when,
 } from './dom.js';
 import { ACTIONS, askDeadline } from './run.js';
@@ -90,7 +90,6 @@ export function runsPage(params, forced) {
   const statuses = view === 'action' ? ['dead', 'blocked'] : [...STATUSES];
   if (chosen.status && !statuses.includes(chosen.status)) statuses.push(chosen.status); // a comma list from a link
   const form = h('form', {
-    class: 'sheet',
     onsubmit: (e) => {
       e.preventDefault();
       const values = [...new FormData(form)].filter(([, v]) => v).map(([k, v]) =>
@@ -134,8 +133,8 @@ export function runsPage(params, forced) {
   const matching = h('button', {
     type: 'button', onclick: () => { everything = true; drawSelection(); bulkButtons[0].focus(); },
   }, 'Select all matching');
-  const bar = h('div', { class: 'row', hidden: true },
-    h('label', { class: 'check' }, all, 'Select page'), matching, count, bulkButtons);
+  const bar = h('div', { class: 'row bulk', hidden: true },
+    h('label', { class: 'check' }, h('span', { class: 'tick' }, all), 'Select page'), matching, count, bulkButtons);
   const result = h('div', { class: 'stack' });
   let rows = [];
 
@@ -153,7 +152,7 @@ export function runsPage(params, forced) {
     ['Queue', (r) => r.queue],
     ['ID', (r) => runLink(r.id)],
     ['Created', (r) => when(r.created_at)],
-    ['Detail', (r) => r.error_preview || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`)],
+    ['Detail', (r) => errorText(r.error_preview) || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`)],
   ], canWrite() ? { selected, onSelect: () => { everything = false; drawSelection(); } } : {});
 
   const newer = h('button', { type: 'button', onclick: () => go(address(chosen, cursors.slice(0, -1))) }, 'Newer');
@@ -309,6 +308,8 @@ export function runsPage(params, forced) {
         route.job = false;
         list.update(rows);
         drawSelection();
+        // the buttons were off while the dialog was open, so it could not give the focus back
+        if (document.activeElement === document.body) bulkButtons[Object.keys(ACTIONS).indexOf(what)].focus();
         void app.refresh(true);
       }
     }
@@ -322,7 +323,7 @@ export function runsPage(params, forced) {
   const tabs = h('nav', { 'aria-label': 'Saved views', class: 'tabs' }, Object.entries(VIEWS).map(([name, v]) => h('a', {
     href: '#/runs' + (name === 'all' ? '' : '?view=' + name), 'aria-current': name === view && 'page',
   }, v.label)));
-  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Runs'), tabs, canWrite() ? startForm() : '', open),
-    form, bar, result, panel('Runs', { class: 'tablebox' }, note, list.el), paging);
+  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Runs'), tabs, canWrite() ? startForm() : ''),
+    h('div', { class: 'sheet filters' }, form, open), bar, result, panel('Runs', { class: 'tablebox' }, note, list.el), paging);
   return { refresh };
 }

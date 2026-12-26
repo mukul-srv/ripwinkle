@@ -2,15 +2,16 @@
 
 import { api } from './api.js';
 import {
-  alive, command, duration, h, heading, loading, main, panel, serial, sync,
+  alive, command, duration, h, heading, icon, loading, main, panel, serial, sync,
 } from './dom.js';
 
 const GONE = 60000; // ms without a request; an idle worker asks at least every 30 s
 
 function card(w) {
-  return h('li', { class: `tk filled ${w.seen_ms_ago >= GONE ? 'paused' : w.running ? 'running' : 'ok'}` },
+  const [tone, word] = w.seen_ms_ago >= GONE ? ['paused', 'gone'] : w.running ? ['running', 'busy'] : ['ok', 'idle'];
+  return h('li', { class: `tk filled ${tone}` },
     h('div', {}, h('a', { href: '#/runs?' + new URLSearchParams({ worker: w.id }), 'data-key': 'worker ' + w.id }, w.id)),
-    h('div', {}, `${w.running} running · queue ${w.queue} · ${w.workflows.join(', ')}`),
+    h('div', {}, icon(tone), `${word} · ${w.running} running · queue ${w.queue} · ${w.workflows.join(', ')}`),
     h('div', { class: 'muted' }, `seen ${duration(w.seen_ms_ago)} ago`));
 }
 
