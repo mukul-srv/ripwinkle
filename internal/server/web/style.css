@@ -346,11 +346,11 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   td { border: 0; padding: 2px 0; height: auto; }
   tbody td { height: auto; }
   tbody tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
-  td[data-label="Run"] { order: 1; flex-basis: 100%; }
+  td[data-label="Run"] { order: 1; flex: 1 1 65%; min-width: 0; }
   td .why { max-width: calc(100% - 100px); margin-left: 8px; }
   td:empty { display: none; }
   td[data-label="Queue"] { color: var(--text-2); }
-  td[data-label="Created"] { margin-left: auto; color: var(--text-2); font-size: .875rem; }
+  td[data-label="Created"] { order: 2; margin-left: auto; color: var(--text-2); font-size: .875rem; }
   .filters > form:first-child, .filters > form:last-child { flex: 1 1 100%; flex-wrap: wrap; }
   nav a { padding: 0 12px; }
 }
