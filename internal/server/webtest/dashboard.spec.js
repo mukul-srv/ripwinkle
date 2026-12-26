@@ -423,10 +423,85 @@ test('long lists scroll in their panel', async ({ page }) => {
     await reaches('Queues', '.pass');
     await reaches('Runs that need action', 'li');
     await expect(page.locator('.need .num')).toBeInViewport();
+    // the panel ends on a whole ticket, and the rest is one link away
+    await expect(page.getByRole('link', { name: /^View all \d+$/ })).toBeInViewport();
+    expect(await page.getByRole('region', { name: 'Runs that need action' }).evaluate((el) => {
+      el.scrollTop = 0;
+      const end = el.getBoundingClientRect().bottom;
+      const shown = [...el.querySelectorAll('.tickets > li:not([hidden])')];
+      return shown.length > 1 ? shown.filter((li) => li.getBoundingClientRect().bottom > end + 1).length : 0;
+    }), `${size.width}`).toBe(0);
     await go(page, '#/queues');
     await expect(heading(page, 'Queues')).toBeVisible();
     await reaches('Queues', 'form');
   }
+});
+
+test('only runs that are alike share a ticket, and each stays one step away', async ({ page }) => {
+  const ids = [];
+  for (const message of ['twin', 'twin', 'twin', 'other error']) {
+    await call('/v1/runs', 'POST', { workflow: 'twins' });
+    const { run, epoch } = await claim('twins');
+    await call(`/v1/worker/runs/${run.id}/finish`, 'POST', { epoch, status: 'dead', error: { code: 'e', message } }, TOKENS.worker);
+    if (message === 'twin') ids.push(run.id);
+  }
+  await page.setViewportSize({ width: 390, height: 800 }); // nothing is hidden to fit
+  await logIn(page);
+  const tickets = page.locator('.tickets > li').filter({ hasText: 'twins' });
+  await expect(tickets).toHaveCount(2);
+  const group = tickets.filter({ hasText: /twin(?!s)/ });
+  await expect(group.locator('.count')).toHaveText('\u00d73');
+  await group.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  for (const id of ids) await expect(group.locator(`a[href="#/run/${id}"]`)).toBeVisible();
+  // a refresh that rebuilds the list keeps the group open and the focus
+  await call('/v1/runs', 'POST', { workflow: 'twins-more' });
+  const { run, epoch } = await claim('twins-more');
+  await call(`/v1/worker/runs/${run.id}/finish`, 'POST', { epoch, status: 'dead', error: { code: 'e', message: 'new' } }, TOKENS.worker);
+  await expect(page.locator('.tickets')).toContainText('twins-more');
+  await expect(group.locator('details')).toHaveAttribute('open', '');
+  await expect(group.locator('summary')).toBeFocused();
+});
+
+// stubbed serves an overview of n queues that differ only by what is given.
+async function stubbed(page, n, runs = { running: 1 }) {
+  await page.unroute('**/v1/overview');
+  const queues = Array.from({ length: n }, (_, i) => ({ queue: 'c' + i, runs, waiting_for_signal: 0 }));
+  await page.route('**/v1/overview', (route) => route.fulfill({ json: { queues, ended: [], unserved: [], outbox: 0 } }));
+  await page.route('**/v1/runs?status=*', (route) => route.fulfill({ json: { runs: [] } }));
+  await page.reload();
+  await expect(page.locator('.pass')).toHaveCount(n);
+}
+
+test('from 1 to 12 queue cards leave no orphan', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await logIn(page);
+  for (let n = 1; n <= 12; n++) {
+    await stubbed(page, n);
+    const rows = await page.locator('.pass').evaluateAll((cards) => {
+      const rows = new Map();
+      for (const c of cards) rows.set(c.offsetTop, [...(rows.get(c.offsetTop) || []), c.offsetWidth]);
+      const full = cards[0].parentElement.clientWidth;
+      // each row fills the width: its cards and the gaps between them
+      return [...rows.values()].map((w) => ({ cards: w.length, short: full - w.reduce((a, b) => a + b, 0) - 14 * (w.length - 1) }));
+    });
+    const sizes = rows.map((r) => r.cards);
+    expect(Math.max(...sizes) - Math.min(...sizes), `${n}: ${sizes}`).toBeLessThanOrEqual(1);
+    for (const r of rows) expect(Math.abs(r.short), `${n}`).toBeLessThanOrEqual(4);
+  }
+});
+
+test('a calm queue shows no zeros, and a healthy page says so', async ({ page }) => {
+  await logIn(page);
+  await stubbed(page, 1, { running: 1, queued: 0, dead: 0, blocked: 0 });
+  await expect(page.locator('.pass .facts3 a')).toHaveCount(1); // only the way to all figures
+  await expect(page.locator('.need')).toContainText('Nothing needs you');
+  await expect(page.locator('.need :is(.split3, .help, .all)')).toHaveCount(0);
+  await expect(page.locator('.people')).toContainText('Nobody');
+  await expect(page.getByRole('link', { name: 'Nobody waiting for a signal' })).toBeVisible();
+  await stubbed(page, 1, { running: 1, queued: 4, dead: 2, blocked: 1 });
+  // at most two facts
+  await expect(page.locator('.pass .facts3 a')).toHaveText([/2 dead/, /1 blocked/, '\u2192']);
 });
 
 // unwound makes a run that started to unwind and then ended with status.
@@ -618,7 +693,12 @@ test('what needs action is counted in runs, the same in the menu', async ({ page
   const all = sum(queues, (q) => (q.runs.dead || 0) + (q.runs.blocked || 0)) + sum(unserved, (u) => u.runs);
   await expect(page.locator('.need .num')).toHaveText(String(all));
   await expect(page.locator('#need')).toHaveText(String(all));
-  await expect(page.locator('.need')).toContainText(`${sum(unserved, (u) => u.runs)} with no worker`);
+  const noWorker = page.locator('.need .split3 button');
+  await expect(noWorker.locator('b')).toHaveText(String(sum(unserved, (u) => u.runs)));
+  await expect(noWorker).toContainText('no worker');
+  // the list has no filter for it: the button goes to the rows that link each
+  await noWorker.click();
+  await expect(page.locator('.need .gap').first()).toBeFocused();
 });
 
 test('a queue has the same state on Overview and on Queues', async ({ page }) => {

@@ -51,7 +51,7 @@ export function ghost(el) {
 }
 
 const ITEMS = '.pass, li, tr';
-const VALUES = '.num, dd, .badge, .pass h2 > span, .results a, .need p > a, .need .title';
+const VALUES = '.num, dd, .badge, .pass h2 > span, .facts3 b, .results b, .split3 b, .people b, .count, .need .title';
 const AGES = /\d+ (ms|s|min|h|d)\b/g; // an age that grew is not news
 
 function parts(root) {
