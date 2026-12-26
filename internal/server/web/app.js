@@ -37,6 +37,13 @@ function slide(from, to) {
   animate(to, [{ backgroundColor: clear, color: getComputedStyle(from).color }, { backgroundColor: clear, color: getComputedStyle(to).color }]);
 }
 
+// reveal scrolls the menu of a narrow screen, and only it, to the current page.
+function reveal() {
+  const nav = $('nav');
+  const a = nav.querySelector('[aria-current]');
+  if (a) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
+}
+
 // show draws the page the address names.
 async function show() {
   const n = ++route.n;
@@ -66,7 +73,9 @@ async function show() {
       if (a.hash === section) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     }
-    slide(from, $('nav').querySelector('[aria-current]'));
+    const here = $('nav').querySelector('[aria-current]');
+    reveal();
+    slide(from, here);
     main.dataset.at = current;
     main.querySelector('h1').focus();
   };
@@ -75,6 +84,7 @@ async function show() {
   if (n !== route.n) return;
   last = Date.now();
   await refresh();
+  reveal(); // the count beside "Runs" may have widened the menu
 }
 
 let tallied = 0;

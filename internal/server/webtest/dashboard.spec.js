@@ -377,6 +377,13 @@ test('no page scrolls on a desktop screen', async ({ page }) => {
 });
 
 const fits = (panel) => panel.evaluate((el) => el.scrollHeight - el.clientHeight);
+// the cards and rows that the end of their panel cuts in two
+const cut = (page) => page.evaluate(() => [...document.querySelectorAll('.pass, .tickets > li:not([hidden]), .gaps > li')]
+  .filter((el) => {
+    const r = el.getBoundingClientRect();
+    const end = el.closest('.panel').getBoundingClientRect().bottom;
+    return r.top < end - 1 && r.bottom > end + 1;
+  }).map((el) => el.textContent.slice(0, 30)));
 
 test('five queues fit the overview', async ({ page }) => {
   // two workflows each: the longest word a card says
@@ -385,9 +392,10 @@ test('five queues fit the overview', async ({ page }) => {
   }
   await logIn(page);
   const queues = page.getByRole('region', { name: 'Queues', exact: true });
-  for (const size of SCREENS.slice(0, 2)) {
+  for (const size of SCREENS) {
     await page.setViewportSize(size);
     await expect(queues.locator('.pass')).toHaveCount(5);
+    await expect.poll(() => cut(page), `${size.width}`).toEqual([]);
     expect(await fits(queues), `${size.width}`).toBeLessThanOrEqual(1);
     await expect(queues).not.toHaveAttribute('tabindex');
   }
@@ -420,17 +428,14 @@ test('long lists scroll in their panel', async ({ page }) => {
     await expect(page.getByRole('button', { name: 'Older' })).toBeInViewport();
     await go(page, '#/');
     await expect(heading(page, 'Overview')).toBeVisible();
+    await expect(page.locator('.pass').first()).toBeVisible();
+    await expect.poll(() => cut(page), `${size.width}`).toEqual([]);
+    await expect(page.locator('h2 .more')).toHaveText(/^\u2193 \d+ more$/);
     await reaches('Queues', '.pass');
     await reaches('Runs that need action', 'li');
     await expect(page.locator('.need .num')).toBeInViewport();
-    // the panel ends on a whole ticket, and the rest is one link away
-    await expect(page.getByRole('link', { name: /^View all \d+$/ })).toBeInViewport();
-    expect(await page.getByRole('region', { name: 'Runs that need action' }).evaluate((el) => {
-      el.scrollTop = 0;
-      const end = el.getBoundingClientRect().bottom;
-      const shown = [...el.querySelectorAll('.tickets > li:not([hidden])')];
-      return shown.length > 1 ? shown.filter((li) => li.getBoundingClientRect().bottom > end + 1).length : 0;
-    }), `${size.width}`).toBe(0);
+    // the rest is one link away
+    await expect(page.getByRole('link', { name: /^View \d+ stopped runs$/ })).toBeInViewport();
     await go(page, '#/queues');
     await expect(heading(page, 'Queues')).toBeVisible();
     await reaches('Queues', 'form');
@@ -502,6 +507,18 @@ test('a calm queue shows no zeros, and a healthy page says so', async ({ page })
   await stubbed(page, 1, { running: 1, queued: 4, dead: 2, blocked: 1 });
   // at most two facts
   await expect(page.locator('.pass .facts3 a')).toHaveText([/2 dead/, /1 blocked/, '\u2192']);
+});
+
+test('on a phone the menu is one row, with the current page in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await logIn(page);
+  await go(page, '#/workers');
+  const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  const boxes = await links.evaluateAll((all) => all.map((a) => [a.offsetTop, a.offsetHeight]));
+  expect(new Set(boxes.map(([top]) => top)).size).toBe(1);
+  for (const [, height] of boxes) expect(height).toBeGreaterThanOrEqual(44);
+  await expect(links.last()).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
 // unwound makes a run that started to unwind and then ended with status.
@@ -900,5 +917,5 @@ test('a long worker name stays inside the chart on a phone', async ({ page }) =>
   await expect(name).toContainText('\u2026');
   const [right, edge] = await name.evaluate((el) => [el.getBoundingClientRect().right,
     el.closest('.plot').getBoundingClientRect().right]);
-  expect(right).toBeLessThanOrEqual(edge);
+  expect(right).toBeLessThanOrEqual(edge + 0.01); // the two sides are rounded on their own
 });
