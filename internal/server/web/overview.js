@@ -186,7 +186,14 @@ function follow(box) {
   }
 }
 
-function fit(box) {
+// A fit resets heights, which stops a scroll under way, so only a new size, a
+// new section, or an opened or focused ticket asks for one.
+const fitted = new WeakMap();
+function fit(box, fonts) {
+  const now = [box.clientWidth, box.clientHeight, ...box.children, ...box.querySelectorAll('details[open], .tickets > li:focus-within')];
+  const last = fitted.get(box);
+  if (!fonts && last?.length === now.length && now.every((v, i) => v === last[i])) return follow(box);
+  fitted.set(box, now);
   fitNeed(box.querySelector('.need .panel'));
   fitQueues(box.querySelector('.passes'));
   follow(box);
@@ -341,7 +348,7 @@ export function overviewPage() {
   resized.observe(box);
   box.addEventListener('toggle', () => fit(box), true);
   box.addEventListener('scroll', () => follow(box), true);
-  void document.fonts.ready.then(() => fit(box));
+  void document.fonts.ready.then(() => fit(box, true));
   return {
     refresh: serial(async () => {
       const [o, stuck, limits] = await Promise.all([api('/v1/overview'),

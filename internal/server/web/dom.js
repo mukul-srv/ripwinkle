@@ -128,7 +128,7 @@ export function sync(box, items) {
   for (const d of box.querySelectorAll('details')) if (open.has(d.dataset.key)) d.open = true;
   for (const [name, top] of scrolled) {
     const el = box.querySelector(`[data-scroll="${CSS.escape(name)}"]`);
-    el?.scrollTo({ top, behavior: 'instant' });
+    if (el && el.scrollTop !== top) el.scrollTo({ top, behavior: 'instant' }); // a write stops a scroll under way
   }
   if (focused && document.activeElement !== focused) {
     let target = focused;
