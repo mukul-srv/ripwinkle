@@ -166,6 +166,8 @@ export function ask(message, yes, field) {
     const dialog = h('dialog', {
       'aria-labelledby': 'ask',
       onclose: () => {
+        // the button that opened it can be disabled, so focus stays in here
+        if (dialog.contains(document.activeElement)) document.activeElement.blur();
         setTimeout(() => dialog.remove(), MID); // it fades out first
         done(answer);
       },
