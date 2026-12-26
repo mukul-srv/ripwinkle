@@ -54,14 +54,16 @@ function chart(t, rows, select) {
   for (const [i, claim] of t.claims.entries()) {
     const from = x(claim.from);
     const to = x(claim.to);
+    // on a phone the torn right edge of a narrow band needs the room left of the name
+    const dx = narrow && claim.crashed && !t.claims[i - 1]?.crashed ? 4 : 14;
     plot.append(svg('g', { class: 'claim' + (claim.crashed ? ' crashed' : '') },
       svg('rect', { ...span(from, to, 0.004), y: 12, height: height - 12, class: i % 2 ? 'band odd' : 'band' },
         title(`${claim.worker}, epoch ${claim.epoch}${claim.crashed ? ', crashed' : ''}${claim.approximate ? ', end is approximate' : ''}`)),
       svg('line', { x1: percent(to), x2: percent(to), y1: 12, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
       claim.crashed && tear(to, -1, height),
       t.claims[i - 1]?.crashed && tear(from, 1, height),
-      text(claim.crashed && !narrow ? `${claim.worker} (crashed)` : claim.worker, { x: percent(from), dx: 14, y: 26 }),
-      claim.crashed && narrow && text('crashed', { x: percent(from), dx: 14, y: 40 })));
+      text(claim.crashed && !narrow ? `${claim.worker} (crashed)` : claim.worker, { x: percent(from), dx, y: 26 }),
+      claim.crashed && narrow && text('crashed', { x: percent(from), dx, y: 40 })));
   }
   for (const fold of folds) {
     plot.append(svg('g', { class: 'fold' },
