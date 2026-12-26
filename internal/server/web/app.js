@@ -43,6 +43,9 @@ function reveal() {
   const a = nav.querySelector('[aria-current]');
   if (a) nav.scrollLeft = a.offsetLeft - (nav.clientWidth - a.offsetWidth) / 2;
 }
+// the count beside "Runs" and the font can come late and widen the menu
+const widened = new ResizeObserver(reveal);
+for (const el of [$('nav'), ...$('nav').children]) widened.observe(el);
 
 // show draws the page the address names.
 async function show() {
@@ -84,7 +87,6 @@ async function show() {
   if (n !== route.n) return;
   last = Date.now();
   await refresh();
-  reveal(); // the count beside "Runs" may have widened the menu
 }
 
 let tallied = 0;

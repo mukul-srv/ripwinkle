@@ -519,6 +519,14 @@ test('on a phone the menu is one row, with the current page in sight', async ({ 
   for (const [, height] of boxes) expect(height).toBeGreaterThanOrEqual(44);
   await expect(links.last()).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  // a count that comes later widens the menu, and the page stays in sight
+  const queues = [{ queue: 'default', runs: { dead: 1234567 }, waiting_for_signal: 0 }];
+  await page.route('**/v1/overview', (route) => route.fulfill({ json: { queues, ended: [], unserved: [], outbox: 0 } }));
+  await expect.poll(async () => {
+    await call('/v1/runs', 'POST', { workflow: 'later' });
+    return page.locator('#need').textContent();
+  }).toBe('1234567');
+  await expect(links.last()).toBeInViewport({ ratio: 1 });
 });
 
 // unwound makes a run that started to unwind and then ended with status.
