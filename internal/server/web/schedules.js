@@ -70,7 +70,7 @@ export function schedulesPage() {
         const text = jsonText(input);
         const id = name.value;
         if (!editing && (await api('/v1/schedules')).schedules.some((s) => s.name === id) &&
-          !(await ask(`Schedule ${id} exists. Replace it?`, 'Replace'))) return;
+          !(await ask(`Schedule ${id} exists. Replace it?`, 'Replace'))) return false;
         await put(id, {
           cron: cron.value, workflow: workflow.value, queue: queue.value || undefined, overlap: overlap.value,
           paused: editing ? undefined : paused.checked,
@@ -114,7 +114,7 @@ export function schedulesPage() {
       }, sc.paused ? 'Resume' : 'Pause'),
       button('Run now', 'run ' + id, async () => {
         const fresh = await find(id);
-        if (!(await ask(`Start a run of ${fresh.workflow} on queue ${fresh.queue} now? ${SKIP_NOTE}`, 'Start run'))) return;
+        if (!(await ask(`Start a run of ${fresh.workflow} on queue ${fresh.queue} now? ${SKIP_NOTE}`, 'Start run'))) return false;
         const request = `"workflow":${JSON.stringify(fresh.workflow)},"queue":${JSON.stringify(fresh.queue)},"input":${JSON.stringify(fresh.input)}`;
         const key = keys.get(request) || newKey(); // kept after a failure: trying again cannot start two
         keys.set(request, key);
@@ -122,9 +122,8 @@ export function schedulesPage() {
         keys.delete(request);
         if (here()) say(`Started run ${run.id}.`);
       }),
-      button('Delete', 'delete ' + id, async () => {
-        if (await ask(`Delete schedule ${id}? Its runs stay.`, 'Delete schedule')) await api(path(id), 'DELETE');
-      }));
+      button('Delete', 'delete ' + id, async () =>
+        await ask(`Delete schedule ${id}? Its runs stay.`, 'Delete schedule') && api(path(id), 'DELETE')));
   }
 
   function card(sc) {

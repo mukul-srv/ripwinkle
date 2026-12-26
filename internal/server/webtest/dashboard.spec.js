@@ -573,13 +573,14 @@ test('a refresh keeps the scroll, focus and selection of a panel', async ({ page
 });
 
 test('needs action is not rebuilt for a passing second', async ({ page }) => {
-  // the same overview every time, but for the age of the unserved work
+  // the same overview every time, but for the age of the unserved work, which
+  // starts at zero: past two minutes it would show no seconds
   let first;
   let later = 0;
   await page.route('**/v1/overview', async (route) => {
     first ??= await (await route.fetch()).json();
     later += 7000;
-    await route.fulfill({ json: { ...first, unserved: first.unserved.map((u) => ({ ...u, oldest_due_ms: u.oldest_due_ms + later })) } });
+    await route.fulfill({ json: { ...first, unserved: first.unserved.map((u) => ({ ...u, oldest_due_ms: later })) } });
   });
   await logIn(page);
   const need = page.locator('.need');
@@ -652,6 +653,17 @@ test('focus stays on an enabled control when a bulk action has nothing left to a
   await expect(rows(page)).toHaveCount(1);
   await page.getByRole('dialog').getByRole('button', { name: 'Go back' }).press('Enter');
   await expect(page.getByLabel('Select page')).toBeFocused();
+});
+
+test('going back from a question does not mark the button as done', async ({ page }) => {
+  const { id } = JSON.parse(await call('/v1/runs', 'POST', { workflow: 'kept' }));
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await cancel.click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Go back' }).click();
+  await expect(cancel).toBeEnabled();
+  expect(await cancel.getAttribute('class') || '').not.toContain('done');
 });
 
 test('an error preview that is cut or empty is not shown as JSON', async ({ page }) => {

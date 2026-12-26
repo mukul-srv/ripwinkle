@@ -28,7 +28,8 @@ async function retry(id) {
   } catch (err) {
     if (err.code !== 'deadline_passed') throw err;
     const ms = await askDeadline();
-    if (ms) await post(id, 'retry', JSON.stringify({ deadline_ms: ms }));
+    if (!ms) return false;
+    await post(id, 'retry', JSON.stringify({ deadline_ms: ms }));
   }
 }
 
@@ -158,7 +159,7 @@ export function runPage(id) {
     if (rounded.has(run)) {
       throw new Error('This input has a number this browser cannot keep exactly. Start the run with another client.');
     }
-    if (!(await ask(`Start a new run of ${run.workflow} on queue ${run.queue} with the same input?`, 'Start run'))) return;
+    if (!(await ask(`Start a new run of ${run.workflow} on queue ${run.queue} with the same input?`, 'Start run'))) return false;
     againKey ||= newKey();
     const next = await api('/v1/runs', 'POST', JSON.stringify({
       workflow: run.workflow, queue: run.queue, input: run.input, priority: run.priority,
@@ -182,15 +183,12 @@ export function runPage(id) {
         type: 'button', class: 'main', 'data-key': 'fork head', onclick: () => forkFrom(at),
       }, `Fork from step ${at}`)],
       has('retry') && !lost && ['retry', '', button('Retry', () => retry(id), true)],
-      has('cancel') && ['cancel', '', button('Cancel', async () => {
-        if (await ask(`Cancel run ${id}? Completed steps with compensations are undone.`, 'Cancel run')) await post(id, 'cancel');
-      })],
-      forceable && ['force', '', button('Force cancel', async () => {
-        if (await ask(`Force cancel run ${id}? It ends at once and NO compensation runs.`, 'Force cancel')) await post(id, 'cancel', '{"force":true}');
-      })],
-      has('dismiss') && ['dismiss', '', button('Dismiss', async () => {
-        if (await ask(`Dismiss run ${id}? It leaves Needs action and is pruned after the retention time.`, 'Dismiss')) await post(id, 'dismiss');
-      })],
+      has('cancel') && ['cancel', '', button('Cancel', async () =>
+        await ask(`Cancel run ${id}? Completed steps with compensations are undone.`, 'Cancel run') && post(id, 'cancel'))],
+      forceable && ['force', '', button('Force cancel', async () =>
+        await ask(`Force cancel run ${id}? It ends at once and NO compensation runs.`, 'Force cancel') && post(id, 'cancel', '{"force":true}'))],
+      has('dismiss') && ['dismiss', '', button('Dismiss', async () =>
+        await ask(`Dismiss run ${id}? It leaves Needs action and is pruned after the retention time.`, 'Dismiss') && post(id, 'dismiss'))],
       ['again', '', button('Start again with the same input', startAgain)],
     ]);
   }

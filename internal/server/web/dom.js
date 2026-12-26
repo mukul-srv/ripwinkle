@@ -239,7 +239,8 @@ function mark(button, how) {
   setTimeout(() => button?.classList.remove(how), 1200);
 }
 
-// act runs a button's request, then draws the page again.
+// act runs a button's request, then draws the page again. A request that answers
+// false did nothing: the person went back.
 export async function act(button, request) {
   const here = alive();
   const key = button.dataset.key;
@@ -248,8 +249,7 @@ export async function act(button, request) {
   button.classList.add('pending');
   say('');
   try {
-    await request();
-    if (!here()) return;
+    if (await request() === false || !here()) return;
     await app.refresh(true);
     mark(button.isConnected ? button : key && main.querySelector(`[data-key="${CSS.escape(key)}"]`), 'done');
   } catch (err) {

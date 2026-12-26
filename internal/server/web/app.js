@@ -230,7 +230,10 @@ window.addEventListener('hashchange', async () => {
   if (route.job) {
     const to = location.hash;
     history.replaceState(null, '', current || location.pathname);
-    if (!(await mayLeave())) return;
+    if (!(await mayLeave())) {
+      route.tone = null; // the run it was carried for does not open
+      return;
+    }
     route.job = false;
     location.hash = to;
     return;
