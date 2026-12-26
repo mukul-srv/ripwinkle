@@ -341,11 +341,13 @@ input[type=checkbox]:checked { animation: draw var(--mid) var(--ease); }
 
 /* a request: pending, then done or failed, told by shape */
 button.pending, button.done, button.failed { position: relative; }
-button.pending::after, button.done::after, button.failed::after { content: ""; position: absolute; right: 5px; top: calc(50% - 6px); width: 12px; height: 12px; }
+button.pending::after, button.done::after, button.failed::after { content: ""; position: absolute; right: 2px; top: calc(50% - 5px); width: 10px; height: 10px; }
 button.pending::after { border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn .7s linear infinite; }
 button.done::after { width: 6px; height: 11px; right: 8px; border: solid currentColor; border-width: 0 3px 3px 0; rotate: 45deg; }
 button.failed::after { background: currentColor; clip-path: polygon(15% 0, 50% 35%, 85% 0, 100% 15%, 65% 50%, 100% 85%, 85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%); }
 button.failed { animation: shake .3s; }
+/* a question is still open: nothing is on its way yet */
+body:has(dialog[open]) button.pending::after { display: none; }
 @keyframes turn { to { rotate: 1turn; } }
 @keyframes shake { 25% { translate: -5px 0; } 75% { translate: 5px 0; } }
 
