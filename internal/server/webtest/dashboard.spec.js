@@ -638,10 +638,10 @@ test('focus stays on an enabled control when a bulk action has nothing left to a
   await expect(rows(page)).toHaveCount(2);
   const [{ id }] = (await json('/v1/runs?workflow=leaving')).runs;
   await page.getByLabel('Select run ' + id).check();
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).press('Enter'); // by keyboard: WebKit does not focus a clicked button
   await call(`/v1/runs/${id}/cancel`, 'POST', {});
   await expect(rows(page)).toHaveCount(1);
-  await page.getByRole('dialog').getByRole('button', { name: 'Go back' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Go back' }).press('Enter');
   await expect(page.getByLabel('Select page')).toBeFocused();
 });
 
