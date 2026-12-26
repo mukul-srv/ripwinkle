@@ -260,7 +260,9 @@ th:last-child { border-top-right-radius: 22px; }
 .grid > .tk, .grid > form, ul.grid > li { display: flex; flex-direction: column; gap: 8px; --n: 54px; }
 .grid form > *, .grid > form > * { margin-top: 0; }
 .grid > .tk dl:not(.nums) > div { grid-template-columns: 6.5rem minmax(0, 1fr); }
-.grid.schedules { grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); }
+.grid.schedules { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-weight: 700; }
+.big .num { font-size: 3.2rem; line-height: .9; }
 .grid.queues { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); }
 .queues h2 > span { display: inline-block; margin-left: 12px; font-size: .875rem; font-stretch: 100%; }
 .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; align-items: end; }
