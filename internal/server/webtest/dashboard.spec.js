@@ -397,6 +397,7 @@ test('long lists scroll in their panel', async ({ page }) => {
     const panel = page.getByRole('region', { name, exact: true });
     const last = panel.locator(items).last();
     await expect(last).not.toBeInViewport();
+    await expect(panel).toHaveAttribute('tabindex', '0');
     await panel.focus();
     await page.keyboard.press('End');
     await expect(last).toBeInViewport();
@@ -561,15 +562,20 @@ test('a refresh keeps the scroll, focus and selection of a panel', async ({ page
 });
 
 test('needs action is not rebuilt for a passing second', async ({ page }) => {
+  // the same overview every time, but for the age of the unserved work
+  let first;
+  let later = 0;
+  await page.route('**/v1/overview', async (route) => {
+    first ??= await (await route.fetch()).json();
+    later += 7000;
+    await route.fulfill({ json: { ...first, unserved: first.unserved.map((u) => ({ ...u, oldest_due_ms: u.oldest_due_ms + later })) } });
+  });
   await logIn(page);
   const need = page.locator('.need');
-  const age = need.locator('.stub [data-live]').first();
+  const age = need.locator('[data-live^="["]').first(); // of unserved work
   const before = await age.textContent();
   await need.evaluate((el) => { el.dataset.mark = 'kept'; });
-  await expect.poll(async () => {
-    await call('/v1/runs', 'POST', { workflow: 'tick' });
-    return age.textContent();
-  }, { timeout: 90000, intervals: [2000] }).not.toBe(before);
+  await expect(age).not.toHaveText(before, { timeout: 30000 });
   await expect(need).toHaveAttribute('data-mark', 'kept');
 });
 
