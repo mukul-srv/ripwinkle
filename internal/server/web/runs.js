@@ -311,8 +311,14 @@ export function runsPage(params, forced) {
         list.update(rows);
         drawSelection();
         // the buttons were off while the dialog was open, so it could not give the focus back
-        if (document.activeElement === document.body) bulkButtons[Object.keys(ACTIONS).indexOf(what)].focus();
-        void app.refresh(true);
+        const restore = () => {
+          if (!here() || document.activeElement !== document.body) return;
+          const button = bulkButtons[Object.keys(ACTIONS).indexOf(what)];
+          // the selected runs can have left the list: the button is off, or the bar is gone
+          (bar.hidden ? main.querySelector('h1') : button.disabled ? all : button).focus();
+        };
+        restore();
+        void app.refresh(true).then(restore);
       }
     }
     function show(line) {

@@ -44,10 +44,11 @@ const failed = (row, i) => ['attempt', 'undo', 'gateway'].includes(row.segments[
 function chart(t, rows, select) {
   const { x, folds } = scale(t);
   const drawn = rows.filter((r) => r.segments.length);
-  const height = HEAD + drawn.length * ROW;
-  const span = (from, to, min) => ({ x: percent(from), width: percent(Math.max(to - from, min)) });
-  // a phone gives the names more room and keeps the claim labels short
+  // a phone gives the names more room, and a crashed claim two lines
   const narrow = matchMedia('(max-width: 600px)').matches;
+  const head = narrow && t.claims.some((c) => c.crashed) ? HEAD + 14 : HEAD;
+  const height = head + drawn.length * ROW;
+  const span = (from, to, min) => ({ x: percent(from), width: percent(Math.max(to - from, min)) });
   const names = svg('svg', { width: narrow ? '35%' : '24%', height });
   const plot = svg('svg', { x: narrow ? '36%' : '25%', width: narrow ? '63%' : '74%', height, class: 'plot' });
   for (const [i, claim] of t.claims.entries()) {
@@ -59,7 +60,8 @@ function chart(t, rows, select) {
       svg('line', { x1: percent(to), x2: percent(to), y1: 12, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
       claim.crashed && tear(to, -1, height),
       t.claims[i - 1]?.crashed && tear(from, 1, height),
-      text(claim.crashed ? (narrow ? 'crashed' : `${claim.worker} (crashed)`) : claim.worker, { x: percent(from), dx: 14, y: 26 })));
+      text(claim.crashed && !narrow ? `${claim.worker} (crashed)` : claim.worker, { x: percent(from), dx: 14, y: 26 }),
+      claim.crashed && narrow && text('crashed', { x: percent(from), dx: 14, y: 40 })));
   }
   for (const fold of folds) {
     plot.append(svg('g', { class: 'fold' },
@@ -68,7 +70,7 @@ function chart(t, rows, select) {
   }
   let unwinding = false;
   drawn.forEach((row, n) => {
-    const y = HEAD + n * ROW;
+    const y = head + n * ROW;
     if (row.undo && !unwinding) {
       unwinding = true;
       plot.append(svg('line', { x1: '0', x2: '100%', y1: y, y2: y, class: 'unwind' }));

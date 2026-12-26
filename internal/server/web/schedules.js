@@ -3,13 +3,18 @@
 
 import { api, canWrite, newKey, rounded } from './api.js';
 import {
-  act, alive, ask, badge, command, h, heading, jsonText, loading, main, panel, payload, runLink, say, serial, sync, when,
+  act, alive, ask, badge, command, h, heading, jsonText, loading, main, panel, payload, runLink, say, serial, sync,
 } from './dom.js';
 
 const INEXACT = 'A schedule has a number this browser cannot keep exactly. Change schedules with another client.';
 const SKIP_NOTE = 'A run started with Run now does not count for overlap "skip".';
 
 const path = (name) => '/v1/schedules/' + encodeURIComponent(name);
+
+// the server reads cron in UTC unless it names a zone; an @every interval has none
+const zoned = (cron) => (/^(CRON_)?TZ=|^@every /.test(cron) ? cron : `${cron} (UTC)`);
+// in the browser's zone, which is named
+const local = (t) => (t ? new Date(t).toLocaleString([], { timeZoneName: 'short' }) : '');
 
 async function fetchExact() {
   const data = await api('/v1/schedules');
@@ -126,8 +131,8 @@ export function schedulesPage() {
     const row = (k, v) => h('div', {}, h('dt', {}, k), h('dd', {}, v));
     return h('div', { class: `tk filled ${sc.paused ? 'paused' : 'ok'}` },
       h('h2', {}, sc.name, ' ', badge(sc.paused ? 'paused' : 'active')),
-      h('dl', {}, row('Cron', sc.cron), row('Workflow', sc.workflow), row('Queue', sc.queue), row('Overlap', sc.overlap),
-        row('Next time', sc.paused ? 'none while paused' : when(sc.next_at)),
+      h('dl', {}, row('Cron', zoned(sc.cron)), row('Workflow', sc.workflow), row('Queue', sc.queue), row('Overlap', sc.overlap),
+        row('Next time', sc.paused ? 'none while paused' : local(sc.next_at)),
         row('Last run', sc.last_run_id ? runLink(sc.last_run_id) : 'none')),
       payload('input ' + sc.name, 'Input', sc.input),
       canWrite() && actions(sc));

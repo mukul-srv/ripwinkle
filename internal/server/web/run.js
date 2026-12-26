@@ -43,8 +43,8 @@ const TITLES = {
 const undone = (run, events) => run.status === 'dead' && run.unwind_at != null &&
   !events.some((e) => e.type === 'run_crashed' && e.epoch === run.epoch);
 
-// forkPoint is the latest step a fork of such a run can start at and keep what
-// is before: the first that failed or has a compensation.
+// forkPoint is where a fork of such a run starts: the earliest step that failed
+// or has a compensation, and unwind_at at the latest.
 const forkPoint = (run, rows) => Math.min(run.unwind_at, ...rows.filter((r) => r.seq != null && !r.undo && !r.superseded &&
   (r.state === 'failed' || r.events.some((e) => e.data?.undo === true))).map((r) => r.seq));
 

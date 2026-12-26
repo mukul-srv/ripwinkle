@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +43,10 @@ func TestDashboardAssets(t *testing.T) {
 		if got := w.Header().Get("Content-Security-Policy"); got != csp {
 			t.Errorf("%s: CSP %q", url, got)
 		}
+		// the tag is of the content, so changed content has a new one
+		if got, want := w.Header().Get("ETag"), fmt.Sprintf(`"%x"`, sha256.Sum256(w.Body.Bytes())); got != want {
+			t.Errorf("%s: ETag %s, content %s", url, got, want)
+		}
 		// run data must only ever become text
 		for _, sink := range []string{"innerHTML", "outerHTML", "insertAdjacentHTML", "createContextualFragment",
 			"parseFromString", "setHTML", "srcdoc", "document.write", "eval(", "new Function"} {
@@ -61,6 +67,19 @@ func TestDashboardAssets(t *testing.T) {
 	h.ServeHTTP(w, again)
 	if tag == "" || w.Code != http.StatusNotModified || w.Body.Len() != 0 {
 		t.Errorf("font again: tag %q, %d, %d bytes", tag, w.Code, w.Body.Len())
+	}
+	for name, want := range map[string]string{"Content-Security-Policy": csp, "X-Content-Type-Options": "nosniff",
+		"Referrer-Policy": "no-referrer", "Cache-Control": "no-cache", "ETag": tag} {
+		if got := w.Header().Get(name); got != want {
+			t.Errorf("font again: %s %q", name, got)
+		}
+	}
+	// a tag of other content gets the file and its tag
+	again.Header.Set("If-None-Match", `"old"`)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, again)
+	if w.Code != http.StatusOK || w.Body.Len() == 0 || w.Header().Get("ETag") != tag {
+		t.Errorf("font changed: %d, %d bytes, tag %q", w.Code, w.Body.Len(), w.Header().Get("ETag"))
 	}
 	if w := get("/nothing"); w.Code != http.StatusNotFound {
 		t.Errorf("/nothing: %d", w.Code)

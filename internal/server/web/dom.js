@@ -61,14 +61,15 @@ export function icon(state) {
 export const badge = (s) => h('span', { class: 'badge ' + s }, icon(s), s);
 
 // errorText is the message of an error preview: the start of the stored JSON,
-// which may be cut. Without a message the text is shown as it is.
+// which may be cut. Without a message field the text is shown as it is.
 export function errorText(preview) {
   const found = /"message"\s*:\s*"((?:[^"\\]|\\.)*)/.exec(preview || '');
   if (!found) return preview;
+  const whole = found[1].replace(/(?<!\\)((?:\\\\)*)\\u[0-9a-fA-F]{0,3}$/, '$1'); // cut inside \uXXXX
   try {
-    return JSON.parse(`"${found[1]}"`) || preview;
+    return JSON.parse(`"${whole}"`);
   } catch {
-    return found[1]; // cut inside an escape
+    return whole; // an escape that JSON does not have
   }
 }
 export const runHash = (id) => '#/run/' + encodeURIComponent(id);
@@ -217,7 +218,10 @@ export async function act(button, request) {
     if (!here()) return;
     await app.refresh(true);
   } catch (err) {
-    if (here()) app.failed(err);
+    if (here()) {
+      app.failed(err);
+      $('message').scrollIntoView({ block: 'nearest' }); // the button may be far below it
+    }
   } finally {
     button.disabled = false;
     // disabling a button drops its focus: give it back, or to its new copy

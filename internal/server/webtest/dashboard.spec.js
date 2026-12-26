@@ -470,7 +470,9 @@ test('a fork after nothing was compensated starts at the failed step', async ({ 
   await page.locator('[data-key="fork head"]').click();
   await expect(page.getByLabel('From step')).toHaveValue('3');
   // the server takes what the page proposes
-  await call(`/v1/runs/${id}/fork`, 'POST', { from_seq: 3 });
+  await page.getByRole('button', { name: 'Fork run' }).click();
+  await expect(page).not.toHaveURL(new RegExp(id));
+  await expect(page.locator('#main dl').first()).toContainText('queued');
 });
 
 test('a run blocked while it unwinds can be retried', async ({ page }) => {
@@ -621,4 +623,50 @@ test('a queue has the same state on Overview and on Queues', async ({ page }) =>
     await expect(form).toHaveClass(tone);
     await expect(form.locator('h2 svg')).toHaveAttribute('data-icon', shape);
   }
+});
+
+test('focus stays on an enabled control when a bulk action has nothing left to act on', async ({ page }) => {
+  for (let i = 0; i < 2; i++) await call('/v1/runs', 'POST', { workflow: 'leaving' });
+  await logIn(page);
+  await go(page, '#/runs?workflow=leaving&status=queued');
+  await expect(rows(page)).toHaveCount(2);
+  const [{ id }] = (await json('/v1/runs?workflow=leaving')).runs;
+  await page.getByLabel('Select run ' + id).check();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await call(`/v1/runs/${id}/cancel`, 'POST', {});
+  await expect(rows(page)).toHaveCount(1);
+  await page.getByRole('dialog').getByRole('button', { name: 'Go back' }).click();
+  await expect(page.getByLabel('Select page')).toBeFocused();
+});
+
+test('an error preview that is cut or empty is not shown as JSON', async ({ page }) => {
+  await page.goto('/');
+  const shown = await page.evaluate(async () => {
+    const { errorText } = await import('/dom.js');
+    return ['{"message":"caf\\u00', '{"message":"a\\nb \\u2', '{"message":"at C:\\\\u', '{"code":"x","message":""}', 'plain']
+      .map(errorText);
+  });
+  expect(shown).toEqual(['caf', 'a\nb ', 'at C:\\u', '', 'plain']);
+});
+
+test('a schedule names the zone of its cron and of its next time', async ({ page }) => {
+  await call('/v1/schedules/zoned', 'PUT', { cron: '0 2 * * *', workflow: 'report', overlap: 'skip', input: null });
+  await logIn(page);
+  await go(page, '#/schedules');
+  const card = page.locator('.tk', { has: page.getByRole('heading', { name: 'zoned' }) });
+  await expect(card).toContainText('0 2 * * * (UTC)');
+  await expect(card.locator('dl > div', { hasText: 'Next time' })).toContainText(/(GMT|UTC|[A-Z]{3,4})([+-][\d:]+)?$/);
+});
+
+test('a fork that the server refuses says why, in sight', async ({ page }) => {
+  const id = await unwound('refused', 'dead', false);
+  const message = 'the HTTP call at position 2 has no result';
+  // the gateway is off in these tests, so the refusal is given here
+  await page.route(`**/${id}/fork`, (route) => route.fulfill({ status: 409, json: { error: { code: 'invalid_state', message } } }));
+  await page.setViewportSize({ width: 390, height: 700 });
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  await page.getByRole('button', { name: 'Fork run' }).click();
+  await expect(page.getByRole('alert')).toContainText(message);
+  await expect(page.getByRole('alert')).toBeInViewport();
 });
