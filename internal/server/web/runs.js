@@ -134,7 +134,7 @@ export function runsPage(params, forced) {
     type: 'button', onclick: () => { everything = true; drawSelection(); bulkButtons[0].focus(); },
   }, 'Select all matching');
   const bar = h('div', { class: 'row bulk', hidden: true },
-    h('label', { class: 'check' }, h('span', { class: 'tick' }, all), 'Select page'), matching, count, bulkButtons);
+    h('label', { class: 'check' }, h('span', { class: 'tick' }, all), 'Select page'), matching, count, h('div', { class: 'row' }, bulkButtons));
   const result = h('div', { class: 'stack' });
   let rows = [];
 

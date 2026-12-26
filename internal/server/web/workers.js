@@ -22,7 +22,7 @@ function card(w) {
 export function workersPage() {
   const here = alive();
   const box = panel('Workers', { class: 'grid', 'data-rows': 'li, :scope > details > summary' }, loading());
-  main.replaceChildren(heading('Workers'), box, h('p', { class: 'more' }));
+  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Workers')), box, h('p', { class: 'more' }));
   const workerCommand = () => `RIPWINKLE_URL=${location.origin} ` +
     `${sessionStorage.getItem('token') ? 'RIPWINKLE_TOKEN=$TOKEN ' : ''}RIPWINKLE_DSN=$DATABASE go run ./examples/order "1 Main St"`;
   return {

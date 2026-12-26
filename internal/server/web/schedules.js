@@ -17,7 +17,8 @@ const zoned = (cron) => (/^(CRON_)?TZ=|^@every /.test(cron) ? cron : `${cron} (U
 // in the browser's zone, which is named
 const local = (t) => (t ? new Date(t).toLocaleString([], { timeZoneName: 'short' }) : '');
 
-const until = (t) => (Date.parse(t) > Date.now() ? duration(Date.parse(t) - Date.now()) : 'now');
+const until = (t) => (Date.parse(t) > Date.now() ? duration(Date.parse(t) - Date.now()) : 'due now');
+const isDue = (t) => Date.parse(t) <= Date.now();
 
 async function fetchExact() {
   const data = await api('/v1/schedules');
@@ -134,7 +135,7 @@ export function schedulesPage() {
     return h('div', { class: `tk filled ${sc.paused ? 'paused' : 'ok'}` },
       h('h2', {}, sc.name, ' ', badge(sc.paused ? 'paused' : 'active')),
       sc.paused || !sc.next_at ? h('p', { class: 'big' }, h('b', { class: 'num' }, '\u2013'), ' no next run')
-        : h('p', { class: 'big' }, h('b', { class: 'num' }, live(sc.name, until(sc.next_at))), ' to the next run'),
+        : h('p', { class: 'big' }, h('b', { class: 'num' }, live(sc.name, until(sc.next_at))), !isDue(sc.next_at) && ' to the next run'),
       h('p', {}, h('code', {}, zoned(sc.cron))),
       h('p', {}, `${sc.workflow} on ${sc.queue}`),
       h('details', { 'data-key': 'more ' + sc.name }, h('summary', {}, 'Details'),
@@ -154,7 +155,7 @@ export function schedulesPage() {
     refresh: serial(async () => {
       const { schedules } = await api('/v1/schedules');
       if (!here()) return;
-      sync(box, schedules.length ? schedules.map((sc) => ['schedule ' + sc.name, JSON.stringify(sc), () => card(sc)])
+      sync(box, schedules.length ? schedules.map((sc) => ['schedule ' + sc.name, JSON.stringify([sc, isDue(sc.next_at)]), () => card(sc)])
         : [['empty', '', () => h('div', { class: 'sheet' }, h('p', {}, 'No schedules yet. Create one with:'), command(createCommand()))]]);
       refreshLive(box, new Map(schedules.map((sc) => [sc.name, until(sc.next_at)])));
     }),

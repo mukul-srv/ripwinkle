@@ -103,7 +103,7 @@ main > .more, .split > div > .more { text-align: center; margin-top: -8px; }
 pre { white-space: pre-wrap; background: var(--ink); color: #f6f5ec; padding: 10px 12px; border-radius: 12px; max-height: 20rem; overflow: auto; }
 dl > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 12px; padding: 2px 0; }
 dt { color: var(--text-2); }
-.pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 44px; }
 .pagehead > details[open] { flex-basis: 100%; order: 2; background: var(--surface); border-radius: 30px; padding: 6px 22px 18px; }
 .search > summary { padding-inline: 8px; }
 .filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; }
@@ -261,6 +261,8 @@ th:last-child { border-top-right-radius: 22px; }
 .grid form > *, .grid > form > * { margin-top: 0; }
 .grid > .tk dl:not(.nums) > div { grid-template-columns: 6.5rem minmax(0, 1fr); }
 .grid.schedules { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
+.schedules .tk > .row { gap: 6px; }
+.schedules .tk > .row > button { flex: 1 1 auto; padding: 0 8px; }
 .big { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-weight: 700; }
 .big .num { font-size: 3.2rem; line-height: .9; }
 .grid.queues { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
@@ -281,7 +283,7 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 .stats { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 8px; }
 .stats li { display: flex; flex-direction: column; font-size: .875rem; font-weight: 600; }
 .stats b { font-size: 1.8rem; }
-.head .why { font-size: 1.05rem; margin-top: 4px; max-width: 48em; max-height: 4.2em; overflow: auto; }
+.head .why { font-size: 1.05rem; margin-top: 4px; max-width: 48em; max-height: 4.2em; overflow: auto; text-wrap: balance; }
 .acts { display: flex; flex-direction: column; justify-content: center; gap: 8px; border-top: 3px dashed var(--line); }
 .acts .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .acts .buttons > button { flex: 1 1 auto; padding: 0 14px; }
@@ -299,6 +301,7 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 .steps .fork { margin-top: 14px; }
 .steps .fork form { padding: 0 0 10px; }
 .time { font-stretch: 125%; font-size: 1.15rem; margin-left: auto; }
+.steps summary .note { flex-basis: 100%; }
 .dur { display: block; flex-basis: 100%; height: 6px; fill: var(--text-2); }
 .dur.failed { fill: var(--bad); stroke: var(--text); }
 .steps .send form { padding: 0 0 8px; }
@@ -342,16 +345,20 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   table, tbody, tr, td { display: block; max-width: none; }
   table { background: none; }
   thead { display: none; }
-  tr { background: var(--surface); border-radius: 22px; padding: 10px 16px; margin-bottom: 10px; }
+  tr { background: var(--surface); border-radius: 22px; padding: 8px 14px; margin-bottom: 8px; }
   td { border: 0; padding: 2px 0; height: auto; }
   tbody td { height: auto; }
-  tbody tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
-  td[data-label="Run"] { order: 1; flex: 1 1 65%; min-width: 0; }
+  tbody tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; }
+  /* state and workflow, then the queue and the age, then the run */
+  tbody tr::after { content: ""; order: 1; flex-basis: 100%; }
+  td[data-label="Run"] { order: 3; flex: 1 1 100%; min-width: 0; }
   td .why { max-width: calc(100% - 100px); margin-left: 8px; }
   td:empty { display: none; }
-  td[data-label="Queue"] { color: var(--text-2); }
+  td[data-label="Queue"] { order: 2; color: var(--text-2); font-size: .875rem; }
+  td[data-label="Queue"]::before { content: "queue "; }
   td[data-label="Created"] { order: 2; margin-left: auto; color: var(--text-2); font-size: .875rem; }
   .filters > form:first-child, .filters > form:last-child { flex: 1 1 100%; flex-wrap: wrap; }
+  .bulk > .row { flex-basis: 100%; }
   nav a { padding: 0 12px; }
 }
 
@@ -418,6 +425,10 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   .ended { position: relative; }
   .ended > details > summary { position: absolute; top: 0; right: 12px; min-height: 44px; }
   .ended .num, .people .num { font-size: 2.2rem; }
+}
+/* a narrow and short window has the height for a roomier head */
+@media (min-width: 1000px) and (max-width: 1100px) and (min-height: 650px) {
+  .head > div { padding-block: 12px; }
 }
 /* theme button */
 #theme { flex: none; width: 44px; padding: 0; display: inline-grid; place-items: center; }
@@ -533,7 +544,8 @@ th { transition: box-shadow var(--mid); }
 
 /* in one column a rising card would cover the gap under it */
 @media not all and (min-width: 1000px) and (min-height: 650px) {
-  .overview .pass.pass { animation: none; }
+  .overview .pass.pass, .grid > .tk.tk { animation: none; }
+  .pagehead { margin-bottom: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

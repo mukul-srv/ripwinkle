@@ -77,7 +77,7 @@ export function queuesPage() {
   const here = alive();
   const box = panel('Queues', { class: 'grid queues', 'data-rows': ':scope > .tk' }, loading());
   const forms = new Map(); // by queue; a form someone is editing is not overwritten
-  main.replaceChildren(heading('Queues'), box, h('p', { class: 'more' }));
+  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Queues')), box, h('p', { class: 'more' }));
   return {
     refresh: serial(async () => {
       const [{ queues }, overview] = await Promise.all([api('/v1/queues'),
