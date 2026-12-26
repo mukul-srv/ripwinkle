@@ -1,18 +1,18 @@
-/* Solid colour passes on a deep ground. Paper in a light system, Signal in a dark one. */
+/* Solid colour passes on a deep ground. Signal (dark) unless Paper (light) is chosen. */
 @font-face { font-family: Archivo; src: url(archivo.woff2) format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap; }
 
 :root {
+  color-scheme: dark;
+  --bg: #10120f; --surface: #1d201b; --raised: #2a2e27; --line: #82877b; --text: #f6f5ec; --text-2: #bcc0b4;
+  --accent: var(--text); --focus: var(--text); --ink: #121212;
+  --bad: #ff8358; --blocked: #c9b3ff; --ok: #cbff45; --active: #a9dcff; --waiting: #ffb9e4; --idle: #8f948a;
+  /* one set of times and curves; motion.js has the same */
+  --fast: 120ms; --mid: 180ms; --long: 420ms; --ease: cubic-bezier(.2, .8, .2, 1);
+}
+:root[data-theme=light] {
   color-scheme: light;
   --bg: #e9e5da; --surface: #fbf9f3; --raised: #fff; --line: #77746a; --text: #141512; --text-2: #4b4c45;
-  --accent: var(--text); --focus: var(--text); --ink: #121212;
-  --bad: #ff8a5e; --blocked: #c9b3ff; --ok: #b8ee3a; --active: #8ccbff; --waiting: #ffa9dc; --idle: #bdb8aa;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #10120f; --surface: #1d201b; --raised: #2a2e27; --line: #82877b; --text: #f6f5ec; --text-2: #bcc0b4;
-    --bad: #ff8358; --ok: #cbff45; --active: #a9dcff; --waiting: #ffb9e4; --idle: #8f948a;
-  }
+  --bad: #ff8a5e; --ok: #b8ee3a; --active: #8ccbff; --waiting: #ffa9dc; --idle: #bdb8aa;
 }
 
 * { box-sizing: border-box; margin: 0; }
@@ -59,9 +59,7 @@ textarea { min-height: 3.5rem; }
 input[type=checkbox] { appearance: none; flex: none; width: 22px; min-height: 22px; height: 22px; padding: 0; border: 2px solid var(--text); border-radius: 6px; background: transparent center / 16px no-repeat; }
 input[type=checkbox]:checked { background-color: var(--text); background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='white' stroke-width='2.5'%3E%3Cpath d='M2 6.5l3 3 5-7'/%3E%3C/svg%3E"); }
 input[type=checkbox]:disabled { border-style: dashed; }
-@media (prefers-color-scheme: dark) {
-  input[type=checkbox]:checked:not(.filled *) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='2.5'%3E%3Cpath d='M2 6.5l3 3 5-7'/%3E%3C/svg%3E"); }
-}
+:root:not([data-theme=light]) input[type=checkbox]:checked:not(.filled *) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='black' stroke-width='2.5'%3E%3Cpath d='M2 6.5l3 3 5-7'/%3E%3C/svg%3E"); }
 @media (forced-colors: active) { input[type=checkbox] { appearance: auto; } }
 .tick { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; }
 .icon { display: inline-block; flex: none; width: .8em; height: .8em; margin-right: .35em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -292,3 +290,9 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   .split > .steps { display: flex; gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+/* theme button */
+#theme { flex: none; width: 44px; padding: 0; display: inline-grid; place-items: center; }
+#theme svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#theme .sun, :root[data-theme=light] #theme .moon { display: none; }
+:root[data-theme=light] #theme .sun { display: block; }
