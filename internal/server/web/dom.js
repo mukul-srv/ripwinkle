@@ -81,6 +81,16 @@ export const heading = (text, attrs = {}) => h('h1', { tabindex: '-1', ...attrs 
 
 const synced = new WeakSet(); // boxes drawn before: only later changes move
 
+// live is text that a refresh changes in place, so that a passing second does not
+// rebuild what is around it. refreshLive takes a Map from key to the text now.
+export const live = (key, value) => h('span', { 'data-live': key }, value);
+export function refreshLive(box, now) {
+  for (const el of box.querySelectorAll('[data-live]')) {
+    const value = now.get(el.dataset.live);
+    if (value !== undefined && el.textContent !== value) el.textContent = value;
+  }
+}
+
 // sync makes the children of box match items, each [key, signature, make]. A
 // child whose signature is unchanged stays as it is, so that a refresh does not
 // move focus, text selection or scroll.
@@ -137,23 +147,57 @@ export const panel = (name, attrs, ...children) => h('div', {
   ...attrs, class: 'panel ' + (attrs.class || ''),
 }, ...children);
 
-// A panel that really scrolls is reachable with the keyboard, and marked while
-// more is below.
+// A panel with data-rows ends on a whole row, and the element of class "more"
+// after it says how many follow. An open row is read by scrolling.
+const note = (el) => el.nextElementSibling?.classList.contains('more') && el.nextElementSibling;
+const tell = (el, text) => { if (el && el.textContent !== text) el.textContent = text; };
+const boxes = (el) => {
+  const top = el.getBoundingClientRect().top - el.scrollTop;
+  return [...el.querySelectorAll(el.dataset.rows)].map((row) => row.getBoundingClientRect())
+    .map((r) => [r.top - top, r.bottom - top]);
+};
+function whole(el) {
+  const at = el.scrollTop;
+  Object.assign(el.style, { flex: '', maxHeight: '' });
+  tell(note(el), '');
+  if (el.scrollHeight <= el.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(el).overflowY) ||
+    el.querySelector('details[open]')) return;
+  tell(note(el), '\u2193'); // takes its line before the rows are measured
+  const all = boxes(el);
+  const ends = all.map(([, end]) => end)
+    .filter((end) => end <= el.clientHeight + 1 && !all.some(([top, bottom]) => top < end - 1 && bottom > end + 1));
+  if (ends.length) Object.assign(el.style, { flex: '0 0 auto', maxHeight: `${Math.ceil(Math.max(...ends))}px` });
+  el.scrollTop = at;
+}
+function count(el) {
+  const end = el.scrollTop + el.clientHeight + 1;
+  const n = el.scrollHeight > el.clientHeight + 1 ? boxes(el).filter(([, bottom]) => bottom > end).length : 0;
+  tell(note(el), n ? `\u2193 ${n} more` : '');
+}
+
+// A panel that really scrolls is reachable with the keyboard.
 let due = 0;
 const later = () => { due ||= requestAnimationFrame(measure); };
-const sizes = new ResizeObserver(later);
+const resized = () => { changedSize = true; later(); };
+const sizes = new ResizeObserver(resized);
+let changedSize = true; // not after a scroll alone, which must not move the end
 function measure() {
   due = 0;
+  const refit = changedSize;
+  changedSize = false;
   for (const el of main.querySelectorAll('.panel')) {
+    if (el.dataset.rows) {
+      if (refit) whole(el);
+      count(el);
+    }
     for (const part of [el, ...el.children]) sizes.observe(part);
     const scrolls = el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
     if (scrolls) el.setAttribute('tabindex', '0');
     else if (document.activeElement !== el) el.removeAttribute('tabindex');
-    el.toggleAttribute('data-more', scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - 2);
     el.toggleAttribute('data-scrolled', scrolls && el.scrollTop > 2);
   }
 }
-new MutationObserver(later).observe(main, { childList: true, subtree: true, attributeFilter: ['open', 'hidden'] });
+new MutationObserver(resized).observe(main, { childList: true, subtree: true, attributeFilter: ['open', 'hidden'] });
 main.addEventListener('scroll', later, true);
 
 // ask opens a dialog. It answers false when the person goes back, else the

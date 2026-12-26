@@ -96,7 +96,7 @@ form > * + *, form > details > * + * { margin-top: 8px; }
 .card { background: var(--surface); border-radius: 22px; padding: 16px 18px; }
 .panel { display: flex; flex-direction: column; gap: 12px; }
 .panel > * { flex: none; }
-.panel[data-more]:not(:focus-visible) { mask-image: linear-gradient(#000 calc(100% - 48px), #0000); }
+main > .more, .split > div > .more { text-align: center; margin-top: -8px; }
 .sheet { background: var(--surface); border-radius: 30px; padding: 18px 22px; }
 .stack > * + * { margin-top: 10px; }
 .stack:empty, main > div:empty { display: none; }
@@ -172,7 +172,7 @@ summary.stub:hover { background: #2a2e27; }
 .gap > span:last-child { grid-area: 1 / 4 / span 2; text-align: right; }
 .need .panel a:focus-visible, .need .panel summary:focus-visible { outline-offset: -4px; }
 .need .panel .stub:focus-visible { outline-color: #fff; }
-.overview .panel.panel[data-more], .overview .panel.panel[data-scrolled] { mask-image: none; }
+.overview .panel.panel[data-scrolled] { mask-image: none; }
 .overview .panel { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .overview .need .panel { scrollbar-color: var(--ink) transparent; }
 .all { margin-top: auto; display: flex; flex: none; align-items: center; justify-content: center; min-height: 44px; border: 2px solid var(--ink); border-radius: 22px; font-weight: 800; text-decoration: none; }
@@ -489,7 +489,6 @@ html.theming::view-transition-new(root) { animation: var(--long) var(--ease) bot
 th { transition: box-shadow var(--mid); }
 .panel[data-scrolled] th, .panel[data-scrolled] > h2 { box-shadow: 0 8px 10px -8px #000a; }
 .panel[data-scrolled]:not(:focus-visible, .tablebox, .steps) { mask-image: linear-gradient(#0000, #000 32px); }
-.panel[data-scrolled][data-more]:not(:focus-visible, .tablebox, .steps) { mask-image: linear-gradient(#0000, #000 32px, #000 calc(100% - 48px), #0000); }
 
 /* what scrolls into sight rises into place; it is never see-through */
 @supports (animation-timeline: view()) {

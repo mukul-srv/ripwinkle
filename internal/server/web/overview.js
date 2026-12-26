@@ -3,7 +3,7 @@
 
 import { api } from './api.js';
 import {
-  alive, app, command, duration, errorText, h, heading, icon, loading, main, panel, runHash, serial, startCommand, sync,
+  alive, app, command, duration, errorText, h, heading, icon, live, loading, main, panel, refreshLive, runHash, serial, startCommand, sync,
 } from './dom.js';
 
 const STATUSES = ['queued', 'running', 'waiting', 'blocked', 'dead'];
@@ -36,9 +36,6 @@ const table = (labels, rows) => h('table', { class: 'cards' },
 const since = (run) => duration(Date.now() - Date.parse(run.finished_at || run.created_at));
 const total = (queues, s) => queues.reduce((n, q) => n + (q.runs[s] || 0), 0);
 
-// live is text that a refresh changes in place, so that a passing second does not
-// rebuild what is around it.
-const live = (key, value) => h('span', { 'data-live': key }, value);
 const unservedKey = (u) => JSON.stringify([u.queue, u.workflow]);
 
 // needing counts the runs that need action, for this page and the menu.
@@ -368,10 +365,7 @@ export function overviewPage() {
       ]);
       const now = new Map([...stuck.runs.map((r) => [r.id, since(r)]),
         ...o.unserved.map((u) => [unservedKey(u), duration(u.oldest_due_ms)])]);
-      for (const el of box.querySelectorAll('[data-live]')) {
-        const value = now.get(el.dataset.live);
-        if (value !== undefined && el.textContent !== value) el.textContent = value;
-      }
+      refreshLive(box, now);
       fit(box);
     }),
   };
