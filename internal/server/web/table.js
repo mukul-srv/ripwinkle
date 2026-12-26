@@ -2,8 +2,9 @@
 // changed cells are drawn again, so a refresh does not move focus or selection.
 
 import { h, sync } from './dom.js';
+import { tick } from './motion.js';
 
-// columns are [label, cell(row)]. selected, a Map from ID to row, adds a
+// columns are [label, cell(row), live]; a live cell changes without a mark. selected, a Map from ID to row, adds a
 // checkbox to each row; onSelect is called when it changes.
 export function table(columns, { selected, onSelect } = {}) {
   const body = h('tbody', {});
@@ -21,7 +22,7 @@ export function table(columns, { selected, onSelect } = {}) {
         onSelect();
       },
     });
-    return h('tr', {}, box && h('td', {}, box), columns.map(([label]) => h('td', { 'data-label': label })));
+    return h('tr', {}, box && h('td', {}, h('label', { class: 'tick' }, box)), columns.map(([label]) => h('td', { 'data-label': label })));
   }
 
   function update(next) {
@@ -29,11 +30,12 @@ export function table(columns, { selected, onSelect } = {}) {
     sync(body, rows.map((row) => [row.id, '', () => makeRow(row)]));
     rows.forEach((row, i) => {
       const tr = body.children[i];
-      columns.forEach(([, cell], j) => {
+      columns.forEach(([, cell, live], j) => {
         const td = tr.children[j + (selected ? 1 : 0)];
         const content = [cell(row)].flat().filter(Boolean);
         const signature = JSON.stringify(content.map((c) => (c instanceof Element ? [c.tagName, c.className, c.getAttribute('href'), c.textContent] : c)));
         if (td.ripwinkleSignature === signature) return;
+        if (td.ripwinkleSignature !== undefined && !live) tick(td);
         td.ripwinkleSignature = signature;
         const focused = td.contains(document.activeElement);
         td.replaceChildren(...content);

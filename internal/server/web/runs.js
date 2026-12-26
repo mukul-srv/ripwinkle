@@ -3,7 +3,8 @@
 
 import { api, canWrite, newKey, runPath } from './api.js';
 import {
-  act, alive, app, badge, command, h, heading, jsonText, loading, main, route, runHash, runLink, say, serial, startCommand, when,
+  act, alive, app, ask, badge, command, duration, errorText, h, heading, jsonText, loading, main, panel, route, runHash, runLink, say,
+  serial, startCommand, when,
 } from './dom.js';
 import { ACTIONS, askDeadline } from './run.js';
 import { table } from './table.js';
@@ -132,9 +133,9 @@ export function runsPage(params, forced) {
   const matching = h('button', {
     type: 'button', onclick: () => { everything = true; drawSelection(); bulkButtons[0].focus(); },
   }, 'Select all matching');
-  const bar = h('div', { class: 'row', hidden: true },
-    h('label', { class: 'check' }, all, 'Select page'), matching, count, bulkButtons);
-  const result = h('div', {});
+  const bar = h('div', { class: 'row bulk', hidden: true },
+    h('label', { class: 'check' }, h('span', { class: 'tick' }, all), 'Select page'), matching, count, h('div', { class: 'row' }, bulkButtons));
+  const result = h('div', { class: 'stack' });
   let rows = [];
 
   function drawSelection() {
@@ -145,13 +146,17 @@ export function runsPage(params, forced) {
     for (const b of bulkButtons) b.disabled = route.job || !selected.size;
   }
 
+  const detail = (r) => errorText(r.error_preview) || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`);
+  // the whole ID and the times are on the page of the run
+  const short = (r) => h('a', {
+    class: 'id', href: runHash(r.id), 'data-key': 'run ' + r.id, 'aria-label': `${r.id.slice(-8)}, full ID ${r.id}`, title: r.id,
+  }, r.id.slice(-8));
   const list = table([
     ['State', (r) => [badge(r.status), r.dismissed_at && h('span', { class: 'muted' }, ' dismissed')]],
     ['Workflow', (r) => r.workflow],
     ['Queue', (r) => r.queue],
-    ['ID', (r) => runLink(r.id)],
-    ['Created', (r) => when(r.created_at)],
-    ['Detail', (r) => r.error_preview || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`)],
+    ['Run', (r) => [short(r), detail(r) && h('span', { class: 'why', title: detail(r) }, detail(r))]],
+    ['Created', (r) => h('span', { title: when(r.created_at) }, `${duration(Date.now() - Date.parse(r.created_at))} ago`), true],
   ], canWrite() ? { selected, onSelect: () => { everything = false; drawSelection(); } } : {});
 
   const newer = h('button', { type: 'button', onclick: () => go(address(chosen, cursors.slice(0, -1))) }, 'Newer');
@@ -222,9 +227,11 @@ export function runsPage(params, forced) {
         } catch (err) {
           if (err.code !== 'deadline_passed') throw err;
           if (stop || fatal || !here()) return;
-          deadline ??= askDeadline(); // no await: the runs in flight cannot ask again
-          if (!deadline) throw err;
-          await send(JSON.stringify({ deadline_ms: deadline }));
+          deadline ??= askDeadline(); // the promise is kept: the runs in flight cannot ask again
+          const ms = await deadline;
+          if (stop || fatal || !here()) return;
+          if (!ms) throw err;
+          await send(JSON.stringify({ deadline_ms: ms }));
         }
         done++;
       } catch (err) {
@@ -271,7 +278,9 @@ export function runsPage(params, forced) {
         const free = [...new Set(todo.map((r) => r.queue))].filter((q) => !limited.has(q));
         if (free.length) text += ` No limit on queue ${free.join(', ')}: they can all start at once.`;
       }
-      if (!todo.length || !confirm(text)) {
+      const agreed = todo.length > 0 && await ask(text, label + ' runs');
+      if (!here()) return;
+      if (!agreed) {
         result.replaceChildren(...(todo.length ? [] : [h('p', {}, `${label}: none of these runs can be handled this way.`)]));
         return;
       }
@@ -303,7 +312,15 @@ export function runsPage(params, forced) {
         route.job = false;
         list.update(rows);
         drawSelection();
-        void app.refresh(true);
+        // the buttons were off while the dialog was open, so it could not give the focus back
+        const restore = () => {
+          if (!here() || document.activeElement !== document.body) return;
+          const button = bulkButtons[Object.keys(ACTIONS).indexOf(what)];
+          // the selected runs can have left the list: the button is off, or the bar is gone
+          (bar.hidden ? main.querySelector('h1') : button.disabled ? all : button).focus();
+        };
+        restore();
+        void app.refresh(true).then(restore);
       }
     }
     function show(line) {
@@ -316,6 +333,9 @@ export function runsPage(params, forced) {
   const tabs = h('nav', { 'aria-label': 'Saved views', class: 'tabs' }, Object.entries(VIEWS).map(([name, v]) => h('a', {
     href: '#/runs' + (name === 'all' ? '' : '?view=' + name), 'aria-current': name === view && 'page',
   }, v.label)));
-  main.replaceChildren(heading('Runs'), tabs, canWrite() ? startForm() : '', open, form, bar, result, note, list.el, paging);
+  const search = h('details', { class: 'search', open: Object.keys(chosen).length > 0 },
+    h('summary', {}, 'Search'), h('div', { class: 'filters' }, form, open));
+  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Runs'), tabs, search, canWrite() ? startForm() : ''),
+    bar, result, panel('Runs', { class: 'tablebox', 'data-rows': 'tbody tr' }, note, list.el), h('p', { class: 'more' }), paging);
   return { refresh };
 }

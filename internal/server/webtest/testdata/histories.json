@@ -1,0 +1,938 @@
+{
+ "crash": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.322387+05:30",
+    "epoch": 0,
+    "id": 7,
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:23.856692+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 8,
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:23.880447+05:30",
+    "data": {},
+    "epoch": 1,
+    "fp": "4837544ae36856c3c57ab31ad764e0539e39ea47f683ab4dacfe1b725f296b66",
+    "id": 9,
+    "name": "reserve",
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": 0,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:23.909044+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "reserve",
+     "started_at": "2026-12-25T23:19:23.8757515Z"
+    },
+    "epoch": 1,
+    "fp": "4837544ae36856c3c57ab31ad764e0539e39ea47f683ab4dacfe1b725f296b66",
+    "id": 10,
+    "name": "reserve",
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": 0,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:23.921771+05:30",
+    "data": {},
+    "epoch": 1,
+    "fp": "2d072dc777245bcde7120dbb78585bc386776dd380e05983217d7b45777fdd8f",
+    "id": 11,
+    "name": "charge",
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": 1,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:50:02.297184+05:30",
+    "data": {
+     "crashes": 1
+    },
+    "epoch": 1,
+    "id": 66,
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": null,
+    "type": "run_crashed"
+   },
+   {
+    "created_at": "2026-12-26T04:50:03.312455+05:30",
+    "data": {
+     "worker_id": "worker-b"
+    },
+    "epoch": 2,
+    "id": 67,
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:50:03.330409+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "ok",
+     "started_at": "2026-12-25T23:20:03.315568Z"
+    },
+    "epoch": 2,
+    "fp": "2d072dc777245bcde7120dbb78585bc386776dd380e05983217d7b45777fdd8f",
+    "id": 68,
+    "name": "charge",
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": 1,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:50:03.339161+05:30",
+    "data": {
+     "status": "succeeded"
+    },
+    "epoch": 2,
+    "id": 69,
+    "run_id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.322387+05:30",
+   "epoch": 2,
+   "finished_at": "2026-12-26T04:50:03.342775+05:30",
+   "history_bytes": 432,
+   "history_len": 4,
+   "id": "5f38ec4e-409a-4e92-9318-5d4c227f62aa",
+   "input": 1,
+   "max_crashes": 5,
+   "output": "done",
+   "priority": 0,
+   "queue": "crash",
+   "run_at": "2026-12-26T04:49:23.323916+05:30",
+   "status": "succeeded",
+   "workflow": "crash"
+  }
+ },
+ "http": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.309663+05:30",
+    "epoch": 0,
+    "id": 5,
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:24.958989+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 16,
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.001658+05:30",
+    "data": {
+     "body": "{}",
+     "method": "POST",
+     "url": "http://127.0.0.1:7303/"
+    },
+    "epoch": 1,
+    "fp": "88b2231ba23dca7c7b4fd0f3436b5615eb865a1c276e86e5492e19cb0865d2e5",
+    "id": 18,
+    "name": "notify",
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": 0,
+    "type": "http_requested"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.015227+05:30",
+    "data": {
+     "attempt": 1,
+     "gateway_id": "CQQYJNODW5DEZIETINPZUC5KDH"
+    },
+    "epoch": 1,
+    "fp": "88b2231ba23dca7c7b4fd0f3436b5615eb865a1c276e86e5492e19cb0865d2e5",
+    "id": 27,
+    "name": "notify",
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": 0,
+    "type": "http_sending"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.33638+05:30",
+    "data": {
+     "attempt": 1,
+     "body": "{\"ok\":true}",
+     "headers": {
+      "content-length": "11",
+      "content-type": "text/plain; charset=utf-8",
+      "date": "Fri, 25 Dec 2026 23:19:25 GMT"
+     },
+     "outcome": "answered",
+     "status": 200
+    },
+    "epoch": 1,
+    "fp": "88b2231ba23dca7c7b4fd0f3436b5615eb865a1c276e86e5492e19cb0865d2e5",
+    "id": 50,
+    "name": "notify",
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": 0,
+    "type": "http_done"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.355286+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 2,
+    "id": 51,
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.372986+05:30",
+    "data": {
+     "status": "succeeded"
+    },
+    "epoch": 2,
+    "id": 52,
+    "run_id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.309663+05:30",
+   "epoch": 2,
+   "finished_at": "2026-12-26T04:49:25.376544+05:30",
+   "history_bytes": 511,
+   "history_len": 3,
+   "id": "c60be09b-d057-4d0e-91fc-d3cf13feca49",
+   "input": 1,
+   "max_crashes": 5,
+   "output": 200,
+   "priority": 0,
+   "queue": "default",
+   "run_at": "2026-12-26T04:49:25.349209+05:30",
+   "status": "succeeded",
+   "workflow": "http"
+  }
+ },
+ "longsleep": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.293685+05:30",
+    "epoch": 0,
+    "id": 2,
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:24.958989+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 13,
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.003931+05:30",
+    "data": {},
+    "epoch": 1,
+    "fp": "7c68be8bc601d38a586a3f8bb51ef7a2118b6d601138eab07a7d99007ab5dd9a",
+    "id": 22,
+    "name": "before",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 0,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.03796+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "before",
+     "started_at": "2026-12-25T23:19:24.992968Z"
+    },
+    "epoch": 1,
+    "fp": "7c68be8bc601d38a586a3f8bb51ef7a2118b6d601138eab07a7d99007ab5dd9a",
+    "id": 29,
+    "name": "before",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 0,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.06202+05:30",
+    "data": {
+     "attempt": 1,
+     "read_only": true,
+     "result": "look",
+     "started_at": "2026-12-25T23:19:25.0171079Z"
+    },
+    "epoch": 1,
+    "fp": "43013c6622dbd99c6439ae29588f3281abf60d9ec6f810a9fefa8221192b5caf",
+    "id": 36,
+    "name": "look",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 1,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.06202+05:30",
+    "data": {
+     "wake_at": "2026-12-26T04:49:31.064804+05:30"
+    },
+    "epoch": 1,
+    "fp": "d0b39b0f1827179852cead6c6931f27dbbf0ad233871c9128322fa50af056435",
+    "id": 37,
+    "name": "sleep",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 2,
+    "type": "sleep_started"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.080984+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 2,
+    "id": 56,
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.080984+05:30",
+    "epoch": 2,
+    "fp": "d0b39b0f1827179852cead6c6931f27dbbf0ad233871c9128322fa50af056435",
+    "id": 57,
+    "name": "sleep",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 2,
+    "type": "sleep_done"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.095189+05:30",
+    "data": {},
+    "epoch": 2,
+    "fp": "0178ee4853783cc1b8c7c216a5e1fa097188b5b67fa3137106f22386638cd5f9",
+    "id": 58,
+    "name": "after",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 3,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.213399+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "after",
+     "started_at": "2026-12-25T23:19:31.1863326Z"
+    },
+    "epoch": 2,
+    "fp": "0178ee4853783cc1b8c7c216a5e1fa097188b5b67fa3137106f22386638cd5f9",
+    "id": 59,
+    "name": "after",
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": 3,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.224333+05:30",
+    "data": {
+     "status": "succeeded"
+    },
+    "epoch": 2,
+    "id": 60,
+    "run_id": "247916e0-9e72-4553-a650-90c35ddafba3",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.293685+05:30",
+   "epoch": 2,
+   "finished_at": "2026-12-26T04:49:31.227047+05:30",
+   "history_bytes": 772,
+   "history_len": 7,
+   "id": "247916e0-9e72-4553-a650-90c35ddafba3",
+   "input": 1,
+   "max_crashes": 5,
+   "output": "done",
+   "priority": 0,
+   "queue": "default",
+   "run_at": "2026-12-26T04:49:31.064804+05:30",
+   "status": "succeeded",
+   "workflow": "longsleep"
+  }
+ },
+ "parent": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.314503+05:30",
+    "epoch": 0,
+    "id": 6,
+    "run_id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:24.958989+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 17,
+    "run_id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.00327+05:30",
+    "data": {
+     "child_run_id": "b53b38ef-6ff6-4175-a73c-840acfe0ff0d"
+    },
+    "epoch": 1,
+    "fp": "d6654aa1670da35087e36dab77132bc030d411573172ec45b680900dff082420",
+    "id": 20,
+    "name": "kid",
+    "run_id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+    "seq": 0,
+    "type": "child_started"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.067892+05:30",
+    "data": {
+     "child_run_id": "b53b38ef-6ff6-4175-a73c-840acfe0ff0d",
+     "result": "done",
+     "status": "succeeded"
+    },
+    "epoch": 1,
+    "fp": "d6654aa1670da35087e36dab77132bc030d411573172ec45b680900dff082420",
+    "id": 41,
+    "name": "kid",
+    "run_id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+    "seq": 0,
+    "type": "child_done"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.081104+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 2,
+    "id": 43,
+    "run_id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.090641+05:30",
+    "data": {
+     "status": "succeeded"
+    },
+    "epoch": 2,
+    "id": 44,
+    "run_id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.314503+05:30",
+   "epoch": 2,
+   "finished_at": "2026-12-26T04:49:25.09295+05:30",
+   "history_bytes": 281,
+   "history_len": 2,
+   "id": "ed61d650-d733-41e9-9d04-7fbb52571e76",
+   "input": 1,
+   "max_crashes": 5,
+   "output": "done",
+   "priority": 0,
+   "queue": "default",
+   "run_at": "2026-12-26T04:49:25.077996+05:30",
+   "status": "succeeded",
+   "workflow": "parent"
+  }
+ },
+ "reset": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.304315+05:30",
+    "epoch": 0,
+    "id": 4,
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:24.958989+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 15,
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.003931+05:30",
+    "data": {},
+    "epoch": 1,
+    "fp": "2345fc93a81eceeeb924ba6eb62711df4219d7b4d579341ba4080e4b6e4a7a43",
+    "id": 24,
+    "name": "load",
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": 0,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.03796+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "load",
+     "started_at": "2026-12-25T23:19:25.002829Z"
+    },
+    "epoch": 1,
+    "fp": "2345fc93a81eceeeb924ba6eb62711df4219d7b4d579341ba4080e4b6e4a7a43",
+    "id": 31,
+    "name": "load",
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": 0,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.04746+05:30",
+    "data": {},
+    "epoch": 1,
+    "fp": "eb672feea1b84881ad912d322f3444133e9ac74555e53c18e861c86efe924f00",
+    "id": 33,
+    "name": "publish",
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": 1,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.055468+05:30",
+    "data": {
+     "attempt": 1,
+     "error": {
+      "code": "error",
+      "message": "refused"
+     }
+    },
+    "epoch": 1,
+    "fp": "eb672feea1b84881ad912d322f3444133e9ac74555e53c18e861c86efe924f00",
+    "id": 34,
+    "name": "publish",
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": 1,
+    "type": "step_failed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.061709+05:30",
+    "data": {
+     "status": "dead"
+    },
+    "epoch": 1,
+    "id": 38,
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": null,
+    "type": "run_finished"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.411671+05:30",
+    "data": {
+     "from_seq": 2,
+     "seqs": [
+      1
+     ]
+    },
+    "epoch": 1,
+    "id": 61,
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": null,
+    "type": "reset"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.438397+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 2,
+    "id": 62,
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.450117+05:30",
+    "data": {},
+    "epoch": 2,
+    "fp": "eb672feea1b84881ad912d322f3444133e9ac74555e53c18e861c86efe924f00",
+    "id": 63,
+    "name": "publish",
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": 1,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.458604+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "ok",
+     "started_at": "2026-12-25T23:19:31.4487287Z"
+    },
+    "epoch": 2,
+    "fp": "eb672feea1b84881ad912d322f3444133e9ac74555e53c18e861c86efe924f00",
+    "id": 64,
+    "name": "publish",
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": 1,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:31.46479+05:30",
+    "data": {
+     "status": "succeeded"
+    },
+    "epoch": 2,
+    "id": 65,
+    "run_id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.304315+05:30",
+   "epoch": 2,
+   "finished_at": "2026-12-26T04:49:31.46689+05:30",
+   "history_bytes": 425,
+   "history_len": 4,
+   "id": "010aa523-ff8d-45bb-8933-f44bfa8a0295",
+   "input": 1,
+   "max_crashes": 5,
+   "output": "done",
+   "priority": 0,
+   "queue": "default",
+   "run_at": "2026-12-26T04:49:31.427597+05:30",
+   "status": "succeeded",
+   "workflow": "reset"
+  }
+ },
+ "retries": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.282395+05:30",
+    "epoch": 0,
+    "id": 1,
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:24.958989+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 12,
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.003931+05:30",
+    "data": {},
+    "epoch": 1,
+    "fp": "5fd5e727e32bd18b9386e3bf4c148698b8d1eafcaa70c3ea9dfd31d5c49daad9",
+    "id": 21,
+    "name": "flaky",
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": 0,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.023316+05:30",
+    "data": {
+     "attempt": 1,
+     "error": {
+      "code": "error",
+      "message": "not yet"
+     },
+     "retry_at": "2026-12-26T04:49:25.278537+05:30"
+    },
+    "epoch": 1,
+    "fp": "5fd5e727e32bd18b9386e3bf4c148698b8d1eafcaa70c3ea9dfd31d5c49daad9",
+    "id": 26,
+    "name": "flaky",
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": 0,
+    "type": "step_attempt_failed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.292185+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 2,
+    "id": 48,
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.304002+05:30",
+    "data": {
+     "attempt": 2,
+     "error": {
+      "code": "error",
+      "message": "not yet"
+     },
+     "retry_at": "2026-12-26T04:49:26.614006+05:30"
+    },
+    "epoch": 2,
+    "fp": "5fd5e727e32bd18b9386e3bf4c148698b8d1eafcaa70c3ea9dfd31d5c49daad9",
+    "id": 49,
+    "name": "flaky",
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": 0,
+    "type": "step_attempt_failed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:26.618134+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 3,
+    "id": 53,
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:26.630138+05:30",
+    "data": {
+     "attempt": 3,
+     "result": "ok",
+     "started_at": "2026-12-25T23:19:26.620856Z"
+    },
+    "epoch": 3,
+    "fp": "5fd5e727e32bd18b9386e3bf4c148698b8d1eafcaa70c3ea9dfd31d5c49daad9",
+    "id": 54,
+    "name": "flaky",
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": 0,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:26.63962+05:30",
+    "data": {
+     "status": "succeeded"
+    },
+    "epoch": 3,
+    "id": 55,
+    "run_id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.282395+05:30",
+   "epoch": 3,
+   "finished_at": "2026-12-26T04:49:26.643157+05:30",
+   "history_bytes": 556,
+   "history_len": 4,
+   "id": "9fb51ef0-ef2a-4e57-9847-badbe6582dbc",
+   "input": 1,
+   "max_crashes": 5,
+   "output": "done",
+   "priority": 0,
+   "queue": "default",
+   "run_at": "2026-12-26T04:49:26.614006+05:30",
+   "status": "succeeded",
+   "workflow": "retries"
+  }
+ },
+ "unwind": {
+  "events": [
+   {
+    "created_at": "2026-12-26T04:49:23.298886+05:30",
+    "epoch": 0,
+    "id": 3,
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": null,
+    "type": "run_created"
+   },
+   {
+    "created_at": "2026-12-26T04:49:24.958989+05:30",
+    "data": {
+     "worker_id": "worker-a"
+    },
+    "epoch": 1,
+    "id": 14,
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": null,
+    "type": "run_claimed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.003931+05:30",
+    "data": {
+     "undo": true
+    },
+    "epoch": 1,
+    "fp": "4837544ae36856c3c57ab31ad764e0539e39ea47f683ab4dacfe1b725f296b66",
+    "id": 23,
+    "name": "reserve",
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": 0,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.03796+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "reserve",
+     "started_at": "2026-12-25T23:19:24.99797Z"
+    },
+    "epoch": 1,
+    "fp": "4837544ae36856c3c57ab31ad764e0539e39ea47f683ab4dacfe1b725f296b66",
+    "id": 30,
+    "name": "reserve",
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": 0,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.04746+05:30",
+    "data": {
+     "undo": true
+    },
+    "epoch": 1,
+    "fp": "2d072dc777245bcde7120dbb78585bc386776dd380e05983217d7b45777fdd8f",
+    "id": 32,
+    "name": "charge",
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": 1,
+    "type": "step_intent"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.070497+05:30",
+    "data": {
+     "attempt": 1,
+     "result": "charge",
+     "started_at": "2026-12-25T23:19:25.0305279Z"
+    },
+    "epoch": 1,
+    "fp": "2d072dc777245bcde7120dbb78585bc386776dd380e05983217d7b45777fdd8f",
+    "id": 40,
+    "name": "charge",
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": 1,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.076725+05:30",
+    "data": {
+     "at_seq": 2,
+     "open": [],
+     "reason": "error"
+    },
+    "epoch": 1,
+    "id": 42,
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": null,
+    "type": "unwind_started"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.107523+05:30",
+    "data": {
+     "attempt": 1,
+     "result": null,
+     "started_at": "2026-12-25T23:19:25.0662525Z"
+    },
+    "epoch": 1,
+    "fp": "3378928b3ba61c3b78286a2878460a093112a830f549f98aea23df48b36955b2",
+    "id": 45,
+    "name": "charge",
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": 2,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.132382+05:30",
+    "data": {
+     "attempt": 1,
+     "result": null,
+     "started_at": "2026-12-25T23:19:25.0912747Z"
+    },
+    "epoch": 1,
+    "fp": "7afff50aec52c3ae827ac5e122d122a458fe434037aa84371b423c76efe8f5e5",
+    "id": 46,
+    "name": "reserve",
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": 3,
+    "type": "step_completed"
+   },
+   {
+    "created_at": "2026-12-26T04:49:25.139414+05:30",
+    "data": {
+     "status": "dead"
+    },
+    "epoch": 1,
+    "id": 47,
+    "run_id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+    "seq": null,
+    "type": "run_finished"
+   }
+  ],
+  "run": {
+   "crashes": 0,
+   "created_at": "2026-12-26T04:49:23.298886+05:30",
+   "epoch": 1,
+   "error": {
+    "code": "error",
+    "message": "the parcel is too large"
+   },
+   "finished_at": "2026-12-26T04:49:25.142643+05:30",
+   "history_bytes": 740,
+   "history_len": 6,
+   "id": "070afce3-3e50-4cfa-bf75-b3d3593e0091",
+   "input": 1,
+   "max_crashes": 5,
+   "priority": 0,
+   "queue": "default",
+   "run_at": "2026-12-26T04:49:23.30056+05:30",
+   "status": "dead",
+   "unwind_at": 2,
+   "workflow": "unwind"
+  }
+ }
+}

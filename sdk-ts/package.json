@@ -1,8 +1,9 @@
 {
   "name": "ripwinkle",
-  "version": "0.0.0",
+  "version": "1.1.0",
   "description": "TypeScript SDK of the Ripwinkle durable workflow engine",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/mukul-srv/ripwinkle.git", "directory": "sdk-ts" },
   "type": "module",
   "engines": { "node": ">=24" },
   "exports": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },

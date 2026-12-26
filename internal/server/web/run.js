@@ -2,8 +2,11 @@
 
 import { api, canWrite, newKey, rounded, runPath } from './api.js';
 import {
-  act, alive, badge, h, heading, jsonText, loading, main, payload, runHash, runLink, say, serial, sync, when,
+  act, alive, ask, badge, h, heading, icon, jsonText, live, loading, main, panel, payload, refreshLive, route, runHash, runLink, say, serial,
+  sync, when,
 } from './dom.js';
+import { legend, timelineView } from './timeline-view.js';
+import { length } from './timeline.js';
 
 // What can be done to a run, here and in bulk.
 export const ACTIONS = {
@@ -12,8 +15,9 @@ export const ACTIONS = {
   dismiss: { label: 'Dismiss', can: (r) => r.status === 'dead' && !r.dismissed_at },
 };
 
-export function askDeadline() {
-  const minutes = Number(prompt('The deadline has passed. New deadline in minutes from now:'));
+export async function askDeadline() {
+  const field = h('input', { type: 'number', min: '1', step: 'any', required: true });
+  const minutes = Number(await ask('The deadline has passed. New deadline in minutes from now:', 'Retry', field));
   const ms = Math.round(minutes * 60000);
   return ms > 0 && Number.isFinite(ms) ? ms : 0;
 }
@@ -25,67 +29,51 @@ async function retry(id) {
     await post(id, 'retry');
   } catch (err) {
     if (err.code !== 'deadline_passed') throw err;
-    const ms = askDeadline();
-    if (ms) await post(id, 'retry', JSON.stringify({ deadline_ms: ms }));
+    const ms = await askDeadline();
+    if (!ms) return false;
+    await post(id, 'retry', JSON.stringify({ deadline_ms: ms }));
   }
 }
 
-// timeline groups events by position, in the order they first appear. A reset
-// supersedes the earlier events of the positions it covers.
-function timeline(events) {
-  const items = [];
-  const live = new Map();
-  for (const e of events) {
-    if (e.type === 'reset') {
-      for (const [seq, item] of live) {
-        if (e.data.seqs?.includes(seq) || (e.data.from_seq != null && seq >= e.data.from_seq)) {
-          item.superseded = true;
-          live.delete(seq);
-        }
-      }
-    }
-    if (e.seq == null) {
-      items.push({ events: [e] });
-    } else if (live.has(e.seq)) {
-      live.get(e.seq).events.push(e);
-    } else {
-      const item = { seq: e.seq, events: [e] };
-      live.set(e.seq, item);
-      items.push(item);
-    }
+const TITLES = {
+  queued: 'is queued', running: 'is running', waiting: 'is waiting', blocked: 'is blocked',
+  succeeded: 'succeeded', dead: 'died', cancelled: 'was cancelled', continued: 'continued',
+};
+
+// undone tells that the server refuses a retry as compensated: the run is dead,
+// an unwind started, and it did not die by crashes (its last crash is under its
+// epoch). A blocked run, or one that crashed, resumes its unwind instead.
+const undone = (run, events) => run.status === 'dead' && run.unwind_at != null &&
+  !events.some((e) => e.type === 'run_crashed' && e.epoch === run.epoch);
+
+// forkPoint is where a fork of such a run starts: the earliest step that failed
+// or has a compensation, and unwind_at at the latest.
+const forkPoint = (run, rows) => Math.min(run.unwind_at, ...rows.filter((r) => r.seq != null && !r.undo && !r.superseded &&
+  (r.state === 'failed' || r.events.some((e) => e.data?.undo === true))).map((r) => r.seq));
+
+// reason is the one sentence under the name of the run, where there is something to explain.
+function reason(run, rows) {
+  const failed = rows.findLast((r) => r.seq != null && !r.undo && !r.superseded && r.state === 'failed');
+  if (run.error) {
+    const back = rows.filter((r) => r.undoneBy?.length && !r.superseded).length;
+    return [h('strong', {}, `${failed ? failed.name + ' failed: ' : ''}${run.error.message || run.error.code}.`),
+      back > 0 && ` ${back} ${back === 1 ? 'step was' : 'steps were'} compensated, last one first.`];
   }
-  return items;
+  if (run.status === 'waiting' && run.waiting_for?.length) return `Waits for the signal ${run.waiting_for.join(', ')}.`;
+  return '';
 }
 
-function stepState(item) {
-  const last = item.events[item.events.length - 1];
-  if (last.type === 'step_failed' || (last.type === 'http_done' && ['not_sent', 'unknown'].includes(last.data?.outcome))) return 'failed';
-  if (last.type === 'child_done' && last.data?.status !== 'succeeded') return 'failed';
-  if (['step_completed', 'marker', 'sleep_done', 'signal_received', 'signal_timeout', 'child_done', 'http_done'].includes(last.type)) return 'completed';
-  return 'pending';
-}
+const took = (run) => length((run.finished_at ? Date.parse(run.finished_at) : Date.now()) - Date.parse(run.created_at));
 
-function timelineItem(item, forkFrom) {
-  const [first] = item.events;
-  const last = item.events[item.events.length - 1];
-  const key = 'event ' + first.id;
-  if (item.seq == null) {
-    return h('li', {},
-      h('div', {}, first.type.replaceAll('_', ' ')),
-      h('div', { class: 'muted' }, when(first.created_at)),
-      first.data != null && payload(key, 'Data', first.data));
-  }
-  const child = item.events.find((e) => e.data?.child_run_id)?.data.child_run_id;
-  return h('li', { class: item.superseded && 'superseded' },
-    h('div', { class: 'row' }, h('strong', {}, `${item.seq}. ${first.name || first.type}`), badge(stepState(item)),
-      item.superseded && h('span', { class: 'muted' }, 'superseded by a retry')),
-    h('div', { class: 'muted' }, `${last.type.replaceAll('_', ' ')} · ${when(first.created_at)}` +
-      (last === first ? '' : ` · ${((new Date(last.created_at) - new Date(first.created_at)) / 1000).toFixed(3)} s`)),
-    child && h('div', {}, 'Child ', runLink(child)),
-    payload(key, `Events (${item.events.length})`, item.events.map(({ type, epoch, data, created_at }) => ({ type, epoch, created_at, data }))),
-    forkFrom && !item.superseded && h('button', {
-      type: 'button', 'data-key': 'forkat ' + item.seq, onclick: () => forkFrom(item.seq),
-    }, `Fork from step ${item.seq}`));
+// figures are the few numbers of a run that are read first.
+function figures(run, rows) {
+  const steps = rows.filter((r) => r.seq != null && !r.undo && !r.superseded).length;
+  return [
+    [live('took', took(run)), run.finished_at ? 'total' : 'so far'],
+    [String(steps), steps === 1 ? 'step' : 'steps'],
+    run.crashes > 0 && [String(run.crashes), run.crashes === 1 ? 'crash' : 'crashes'],
+    [run.queue, 'queue'],
+  ].filter(Boolean).map(([value, label]) => h('li', {}, h('b', { class: 'num' }, value), ' ', h('span', {}, label)));
 }
 
 // openWait describes a position of an unfinished run that has no result yet.
@@ -113,7 +101,16 @@ export function runPage(id) {
     return { box, section };
   };
   const summary = h('div', {}, loading());
-  const actions = h('div', { class: 'row' });
+  const actions = h('div', { class: 'buttons' });
+  const title = heading('Run');
+  const why = h('p', { class: 'why' });
+  const noRetry = h('p', { hidden: true }, 'No retry: this run started to undo its steps. Fork it instead.');
+  const acts = h('div', { class: 'acts', hidden: true }, actions, noRetry);
+  const carried = route.tone === null ? '' : ` morph ${route.tone}`;
+  route.tone = null;
+  const stats = h('ul', { class: 'stats' });
+  const head = h('section', { class: 'tk head filled' + carried }, h('div', {}, title, why, stats), acts);
+  let rows = [];
   const data = h('div', {});
   const waits = block('Open waits');
   const children = block('Children');
@@ -128,6 +125,7 @@ export function runPage(id) {
   const signalData = h('textarea', { spellcheck: 'false' });
   const waitingText = h('p', { class: 'muted' });
   const signalForm = h('details', {
+    class: 'send',
     hidden: true,
     ontoggle: (e) => {
       if (!e.target.open) { key = ''; return; }
@@ -151,8 +149,7 @@ export function runPage(id) {
 
   const from = h('input', { type: 'number', min: '0', step: '1', value: '0', required: true });
   const input = h('textarea', { spellcheck: 'false' });
-  const forkForm = h('form', {
-    hidden: true,
+  const forkFields = h('form', {
     onsubmit: (e) => {
       e.preventDefault();
       void act(e.submitter || from, async () => {
@@ -161,19 +158,27 @@ export function runPage(id) {
         if (here()) location.hash = runHash(fork.id);
       });
     },
-  }, h('h2', {}, 'Fork'),
-  h('p', { class: 'muted' }, 'A new run that keeps the results before this step and runs the rest again.'),
+  }, h('p', { class: 'muted' }, 'A new run that keeps the results before this step and runs the rest again.'),
   h('div', { class: 'row' }, h('label', {}, 'From step', from)),
   h('label', {}, 'New input (JSON, empty keeps the input)', input),
   h('p', {}, h('button', {}, 'Fork run')));
-  const forkFrom = (seq) => { from.value = seq; from.focus(); forkForm.scrollIntoView(); };
+  const forkForm = h('details', { class: 'fork', hidden: true }, h('summary', {}, 'Fork'), forkFields);
+  const forkFrom = (seq) => {
+    from.value = seq;
+    forkForm.open = true;
+    from.focus();
+    forkForm.scrollIntoView({ block: 'nearest' });
+  };
+  const picture = h('div', {});
+  const draw = timelineView(id, picture, steps, forkFrom);
+  const kinds = legend();
 
   let againKey = '';
   async function startAgain() {
     if (rounded.has(run)) {
       throw new Error('This input has a number this browser cannot keep exactly. Start the run with another client.');
     }
-    if (!confirm(`Start a new run of ${run.workflow} on queue ${run.queue} with the same input?`)) return;
+    if (!(await ask(`Start a new run of ${run.workflow} on queue ${run.queue} with the same input?`, 'Start run'))) return false;
     againKey ||= newKey();
     const next = await api('/v1/runs', 'POST', JSON.stringify({
       workflow: run.workflow, queue: run.queue, input: run.input, priority: run.priority,
@@ -182,24 +187,27 @@ export function runPage(id) {
     if (here()) location.hash = runHash(next.id);
   }
 
-  const button = (text, request) => () => h('button', {
-    type: 'button', 'data-key': text, onclick: (e) => act(e.target, request),
+  const button = (text, request, main_) => () => h('button', {
+    type: 'button', class: main_ && 'main', 'data-key': text, onclick: (e) => act(e.target, request),
   }, text);
 
   function drawActions() {
     const has = (what) => ACTIONS[what].can(run);
     const forceable = ['queued', 'waiting', 'blocked'].includes(run.status);
+    const lost = undone(run, events);
+    const at = lost ? forkPoint(run, rows) : 0;
+    noRetry.hidden = !lost;
     sync(actions, [
-      has('retry') && ['retry', '', button('Retry', () => retry(id))],
-      has('cancel') && ['cancel', '', button('Cancel', async () => {
-        if (confirm(`Cancel run ${id}? Completed steps with compensations are undone.`)) await post(id, 'cancel');
-      })],
-      forceable && ['force', '', button('Force cancel', async () => {
-        if (confirm(`Force cancel run ${id}? It ends at once and NO compensation runs.`)) await post(id, 'cancel', '{"force":true}');
-      })],
-      has('dismiss') && ['dismiss', '', button('Dismiss', async () => {
-        if (confirm(`Dismiss run ${id}? It leaves Needs action and is pruned after the retention time.`)) await post(id, 'dismiss');
-      })],
+      lost && ['fork', String(at), () => h('button', {
+        type: 'button', class: 'main', 'data-key': 'fork head', onclick: () => forkFrom(at),
+      }, `Fork from step ${at}`)],
+      has('retry') && !lost && ['retry', '', button('Retry', () => retry(id), true)],
+      has('cancel') && ['cancel', '', button('Cancel', async () =>
+        await ask(`Cancel run ${id}? Completed steps with compensations are undone.`, 'Cancel run') && post(id, 'cancel'))],
+      forceable && ['force', '', button('Force cancel', async () =>
+        await ask(`Force cancel run ${id}? It ends at once and NO compensation runs.`, 'Force cancel') && post(id, 'cancel', '{"force":true}'))],
+      has('dismiss') && ['dismiss', '', button('Dismiss', async () =>
+        await ask(`Dismiss run ${id}? It leaves Needs action and is pruned after the retention time.`, 'Dismiss') && post(id, 'dismiss'))],
       ['again', '', button('Start again with the same input', startAgain)],
     ]);
   }
@@ -214,7 +222,7 @@ export function runPage(id) {
         (run.near_history_limit ? ' (near the limit)' : '') + (run.history_pruned ? ' (pruned)' : '')],
       ['Parent', run.parent_id, () => runLink(run.parent_id)]];
     let list = summary.querySelector('dl');
-    if (!list) summary.replaceChildren(list = h('dl', {}));
+    if (!list) summary.replaceChildren(h('details', { 'data-key': 'all details' }, h('summary', {}, 'Details'), list = h('dl', {})));
     sync(list, rows.filter(([, v]) => v).map(([k, v, make]) => [k, String(v), () => h('div', {}, h('dt', {}, k), h('dd', {}, make ? make() : v))]));
     const value = (label, v) => [label, JSON.stringify(v), () => payload(label, label, v)];
     sync(data, [value('Input', run.input), run.output !== undefined && value('Output', run.output), run.error && value('Error', run.error)]);
@@ -242,12 +250,13 @@ export function runPage(id) {
     } catch (err) {
       if (err.status !== 404 || !here()) throw err;
       summary.replaceChildren(h('p', {}, 'No run with this ID. It may have been pruned. ', h('a', { href: '#/runs' }, 'See all runs.')));
-      actions.replaceChildren();
+      acts.hidden = true;
+      main.replaceChildren(head, h('div', { class: 'sheet' }, summary));
       return;
     }
     const after = events.length ? events[events.length - 1].id : 0;
     const [more, kids, mail] = await Promise.all([
-      api(runPath(id, `/events?after=${after}`)),
+      api(runPath(id, `/events?view=summary&after=${after}`)),
       api('/v1/runs?' + new URLSearchParams({ parent: id, view: 'summary', limit: 100 })),
       loadSignals(),
     ]);
@@ -255,8 +264,22 @@ export function runPage(id) {
     run = next;
     events.push(...more.events);
     drawSummary();
+    const items = draw(run, events, canWrite());
+    rows = items;
+    kinds.hidden = !picture.querySelector('.chart');
+    // only the kinds that are drawn
+    for (const el of kinds.children) el.hidden = !picture.querySelector('.bar.' + el.dataset.kind);
+    head.className = `tk head filled ${run.status}`;
+    const name = `${run.workflow} ${TITLES[run.status] || run.status}`;
+    if (title.dataset.name !== name) title.replaceChildren(icon(run.status), h('span', { class: 'vh' }, 'Run: '), name);
+    title.dataset.name = name;
+    sync(why, [['why', JSON.stringify([run.status, run.error, run.worker_id, run.waiting_for, events.length]),
+      () => h('span', {}, reason(run, items))]]);
+    sync(stats, figures(run, items).map((li, i) => [String(i), li.textContent.replace(/^.* (total|so far)$/, '$1'), () => li]));
+    refreshLive(stats, new Map([['took', took(run)]]));
     const ended = ['succeeded', 'dead', 'cancelled', 'continued'].includes(run.status);
     if (canWrite()) {
+      acts.hidden = false;
       drawActions();
       signalForm.hidden = ended && run.status !== 'continued'; // signals follow the chain
       forkForm.hidden = false;
@@ -265,8 +288,7 @@ export function runPage(id) {
     waitingText.textContent = waiting.length ? `The run waits for: ${waiting.join(', ')}` : 'The run waits for no signal now.';
     sync(names, waiting.map((n) => [n, '', () => h('option', { value: n })]));
 
-    const items = timeline(events);
-    const open = ended ? [] : items.filter((i) => i.seq != null && !i.superseded && stepState(i) === 'pending');
+    const open = ended ? [] : items.filter((i) => i.seq != null && !i.superseded && i.state === 'pending');
     waits.section.hidden = !open.length;
     sync(waits.box, open.map((i) => [String(i.events[0].id), String(i.events.length), () => h('p', {}, openWait(i))]));
 
@@ -286,14 +308,13 @@ export function runPage(id) {
         type: 'button', 'data-key': 'more signals', onclick: (e) => { pages++; void act(e.target, () => {}); },
       }, 'Load more signals')],
     ]);
-
-    sync(steps, items.map((item) => [
-      String(item.events[0].id), `${item.events.length} ${!!item.superseded}`,
-      () => h('div', { class: 'card' }, h('ol', { class: 'plain' }, timelineItem(item, canWrite() && forkFrom))),
-    ]));
   }
 
-  main.replaceChildren(heading('Run'), summary, actions, signalForm, data, waits.section, children.section, sent.section,
-    forkForm, h('h2', {}, 'Timeline'), steps);
+  main.replaceChildren(head, h('div', { class: 'split' },
+    h('div', {},
+      h('section', { class: 'timeline' }, h('h2', {}, 'Timeline'), panel('Timeline', {}, picture), kinds),
+      panel('Run details', { class: 'facts' }, summary, data, children.section, sent.section)),
+    h('div', {}, panel('Steps', { class: 'steps', 'data-rows': '.card, .send, .fork' }, signalForm, waits.section, h('h2', {}, 'Steps'), steps, forkForm),
+      h('p', { class: 'more' }))));
   return { refresh: serial(load) };
 }

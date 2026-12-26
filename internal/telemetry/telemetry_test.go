@@ -64,3 +64,20 @@ func TestOneTraceAcrossWorkers(t *testing.T) {
 		t.Errorf("sent %s", got)
 	}
 }
+
+// A position that a reset runs again begins anew, as in the timeline.
+func TestSpanAfterReset(t *testing.T) {
+	now, seq := time.Now(), 0
+	var events []*store.Event
+	for i, typ := range []string{"step_intent", "step_failed", "reset", "step_intent", "step_completed"} {
+		e := &store.Event{ID: int64(i), Type: typ, Seq: &seq, Data: []byte(`{"seqs":[0]}`), CreatedAt: now.Add(time.Duration(i) * time.Second)}
+		if typ == "reset" {
+			e.Seq = nil
+		}
+		events = append(events, e)
+	}
+	spans := Spans(&store.Run{ID: "r", CreatedAt: now}, events)
+	if got := spans[len(spans)-1].Start; got != nanos(now.Add(3*time.Second)) {
+		t.Errorf("start %s", got)
+	}
+}

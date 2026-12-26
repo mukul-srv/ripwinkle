@@ -2,15 +2,16 @@
 const { spawn } = require('node:child_process');
 const base = require('@playwright/test');
 
-const URL = 'http://127.0.0.1:7301';
+const PORT = process.env.RIPWINKLE_BROWSER_PORT || '7301';
+const URL = 'http://127.0.0.1:' + PORT;
 const TOKENS = { admin: 'adm', worker: 'wk', read: 'rd' };
 
 class Server {
   async start() {
     if (!process.env.RIPWINKLE_BIN) throw new Error('run these through: go test ./internal/server/webtest');
     // a server left on the port would answer in place of this one
-    if (await fetch(URL + '/healthz').then(() => true, () => false)) throw new Error('port 7301 is taken');
-    this.child = spawn(process.env.RIPWINKLE_BIN, ['serve', '-addr', '127.0.0.1:7301'], {
+    if (await fetch(URL + '/healthz').then(() => true, () => false)) throw new Error(`port ${PORT} is taken`);
+    this.child = spawn(process.env.RIPWINKLE_BIN, ['serve', '-addr', '127.0.0.1:' + PORT], {
       stdio: 'ignore',
       env: {
         ...process.env,

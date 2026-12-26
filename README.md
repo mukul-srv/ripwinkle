@@ -8,6 +8,16 @@ A durable workflow engine. A workflow is an ordinary Go or TypeScript function m
 - HTTP calls made by the engine itself, so that a worker crash cannot lose or repeat one.
 - A web dashboard, Prometheus metrics and OpenTelemetry traces.
 
+## Install
+
+Each [release](https://github.com/mukul-srv/ripwinkle/releases) has:
+
+- the server as a binary for Linux, macOS and Windows, with `SHA256SUMS`;
+- a container image, `ghcr.io/mukul-srv/ripwinkle`;
+- the TypeScript SDK on npm: `npm install ripwinkle`.
+
+The Go SDK needs no more than the module: `go get github.com/mukul-srv/ripwinkle/sdk`.
+
 ## Quickstart
 
 You need Docker and Go 1.27.
@@ -91,7 +101,7 @@ func main() {
 
 ## TypeScript
 
-Node 24. The SDK is not published to npm; it lives in [`sdk-ts`](sdk-ts) (`npm ci && npm run build` there gives `dist/`). Node can also run the sources directly: save this as `greet.ts` in the repository root and run `node greet.ts`.
+Node 24, `npm install ripwinkle`. The source is in [`sdk-ts`](sdk-ts). To run this example from a clone, without installing, save it as `greet.ts` in the repository root and run `node greet.ts`.
 
 ```ts
 import { Client, Worker, type Context } from "./sdk-ts/src/index.ts";
@@ -214,6 +224,16 @@ testdata/         histories that both SDKs must replay the same way
 `ripwinkle serve -help` lists the flags. Each has an environment variable (`RIPWINKLE_DSN`, `RIPWINKLE_ADDR`, `RIPWINKLE_REDIS`, `RIPWINKLE_HTTP_ALLOW` and so on). Tokens come from the environment only: `RIPWINKLE_ADMIN_TOKEN`, `RIPWINKLE_WORKER_TOKEN`, `RIPWINKLE_READ_TOKEN`. `OTEL_EXPORTER_OTLP_ENDPOINT` turns on traces; metrics are at `/metrics`, with sample alerts in [`examples/prometheus-alerts.yml`](examples/prometheus-alerts.yml). The server logs one line for each admin write (cancel, retry, fork, dismiss, signal, queue and schedule changes), refused ones too: route, target, status and remote address, never a token or a body.
 
 `RIPWINKLE_RETENTION` is how long `serve` keeps a run that succeeded, was cancelled or continued, and a dead run after you dismiss it (`POST /v1/runs/{id}/dismiss`): a duration of at least `1h`, `720h` (30 days) by default. Other `dead` runs and `blocked` runs stay until you act. An idempotency key lasts only as long as its run, so a shorter time also shortens the time in which a repeated start is recognised.
+
+## Operations
+
+**Backup.** Everything the engine knows is in its Postgres database, or databases if you use shards: back them up as usual, and restore all shards from the same time. Redis holds nothing to keep. Your own `ripwinkle_effects` table (from `TxStep`) belongs to your database and its backups. The spool directory holds answers of HTTP calls that are not in the database yet, so give it a volume.
+
+**Upgrade.** `serve` and `migrate` apply new migrations at start. Within a major version, old and new servers can run side by side. Upgrade to 1.1 in a quiet period: it builds indexes on `runs`, and reads and writes of runs wait for that (13 to 16 s with 1 million runs).
+
+**Watch.** Scrape `/metrics` with the read token and start from the sample alerts. The dashboard's overview shows dead and blocked runs, and due runs that no worker serves.
+
+Retention, tokens and the audit log are under [Configuration](#configuration). Payloads are stored readable: encrypt in the workflow what the database must not show.
 
 ## Development
 
