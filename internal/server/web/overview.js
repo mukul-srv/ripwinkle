@@ -9,11 +9,10 @@ import {
 const STATUSES = ['queued', 'running', 'waiting', 'blocked', 'dead'];
 const RESULTS = ['succeeded', 'dead', 'cancelled', 'continued'];
 const DUE = 'queued,waiting'; // the list has no filter for "due"
+const LONG_WAIT = 60000; // the age at which work with no worker is reported
 
-// word, when given, is part of the link: a short number alone would need a wide gap for its target
-function runs(n, query, label, word) {
-  return h('a', { href: '#/runs?' + new URLSearchParams(query), 'data-key': label, 'aria-label': `${n} ${label}` },
-    word ? `${n} ${word}` : String(n));
+function runs(n, query, label) {
+  return h('a', { href: '#/runs?' + new URLSearchParams(query), 'data-key': label, 'aria-label': `${n} ${label}` }, String(n));
 }
 
 // the dead list counts without dismissed runs
@@ -50,37 +49,109 @@ export function needing({ queues, unserved }) {
   return { dead, blocked, noWorker, all: dead + blocked + noWorker };
 }
 
+// alike puts together the runs that are the same workflow, state and error. A
+// preview the server may have cut, or none, does not show that two are alike.
+function alike(runs_) {
+  const groups = new Map();
+  for (const r of runs_) {
+    const same = r.error_preview && [...r.error_preview].length < 300;
+    const key = JSON.stringify(same ? [r.workflow, r.status, r.error_preview] : r.id);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  return [...groups.values()];
+}
+
+const age = (r) => h('em', { class: 'badge ' + r.status }, icon(r.status), `${r.status}, `, live(r.id, since(r)));
+
+// ticket is one failure. Alike runs share it, and it opens to each of them.
+// more is set when the server has runs beyond those read, so a count is a floor.
+function ticket(group, more) {
+  const [r] = group;
+  const text = errorText(r.error_preview) || `on queue ${r.queue}`;
+  const top = (count) => [h('b', {}, r.workflow, count), age(r), h('span', { class: 'why' }, text)];
+  if (group.length === 1) return h('li', {}, h('a', { class: 'stub', href: runHash(r.id), 'data-key': 'stub ' + r.id }, top()));
+  return h('li', {}, h('details', { class: 'group', 'data-key': 'stub ' + group.at(-1).id },
+    h('summary', { class: 'stub' }, top(h('i', { class: 'count' }, `\u00d7${group.length}${more ? '+' : ''}`))),
+    h('ul', {}, group.map((one) => h('li', {}, h('a', { href: runHash(one.id), 'data-key': 'stub ' + one.id },
+      h('span', {}, one.queue), h('code', {}, one.id.slice(-8)), live(one.id, since(one))))))));
+}
+
+// missing is one workflow that no worker asks for.
+function missing(u) {
+  return h('li', {}, h('a', {
+    class: 'gap', href: '#/runs?' + new URLSearchParams({ queue: u.queue, workflow: u.workflow, status: DUE }),
+    'data-key': `unserved runs of ${u.workflow} on ${u.queue}`,
+  }, icon('unserved'), h('b', {}, u.workflow), h('small', {}, h('span', { class: 'vh' }, ' on queue '), u.queue),
+  h('strong', {}, String(u.runs), h('span', { class: 'vh' }, ' runs, the oldest waits')),
+  live(unservedKey(u), duration(u.oldest_due_ms))));
+}
+
+// split is the total cut by kind: a bar, and a link or a button under it.
+function split(dead, blocked, noWorker) {
+  const kinds = [['dead', dead], ['blocked', blocked], ['unserved', noWorker]].filter(([, n]) => n);
+  const part = (kind, n) => {
+    const word = kind === 'unserved' ? 'no worker' : kind;
+    const content = [h('b', {}, String(n)), h('span', {}, icon(kind), word)];
+    if (kind !== 'unserved') {
+      return h('a', { href: '#/runs?' + new URLSearchParams({ view: 'action', status: kind }), 'data-key': kind + ' runs' }, content);
+    }
+    // the list of runs has no filter for "no worker": the rows below link each
+    return h('button', {
+      type: 'button', 'data-key': 'no worker',
+      onclick: (e) => {
+        const first = e.target.closest('section').querySelector('.gap');
+        first.scrollIntoView({ block: 'nearest' });
+        first.focus();
+      },
+    }, content);
+  };
+  return [share(kinds), h('div', { class: 'split3' }, kinds.map(([kind, n]) => part(kind, n)))];
+}
+
 function needsAction({ queues, unserved, outbox }, stuck) {
   const { dead, blocked, noWorker, all: things } = needing({ queues, unserved });
   const state = things ? 'dead' : 'ok';
+  const more = dead + blocked > stuck.length;
   return h('section', { class: `tk need filled ${state}` }, h('h2', {}, icon(state), 'Needs action'),
-    h('p', { class: 'num', 'aria-hidden': 'true' }, String(things)),
-    h('p', { class: 'title' }, things === 0 ? 'Nothing needs you' : h('span', { class: 'vh' }, `${things} `),
-      things === 1 ? 'run needs you' : things > 1 && 'runs need you'),
-    h('p', {}, runs(dead, { view: 'action', status: 'dead' }, 'dead runs', 'dead'), ', ',
-      runs(blocked, { view: 'action', status: 'blocked' }, 'blocked runs', 'blocked'), ', ',
-      h('strong', {}, String(noWorker)), ' with no worker'),
+    things ? h('p', { class: 'num', 'aria-hidden': 'true' }, String(things)) : h('p', { class: 'num' }, icon('ok')),
+    h('p', { class: things ? 'vh' : 'title' }, things === 0 ? 'Nothing needs you' : `${things} ${things === 1 ? 'run needs' : 'runs need'} you`),
+    things > 0 && split(dead, blocked, noWorker),
+    noWorker > 0 && h('details', { class: 'help', 'data-key': 'help' },
+      h('summary', { 'aria-label': 'What does no worker mean?' }, h('i', { 'aria-hidden': 'true' }, '?')),
+      h('p', {}, 'No worker: due runs that no worker has asked for in the last 60 s.')),
     panel('Runs that need action', { class: 'items' },
-      unserved.length > 0 && [h('p', {}, 'No worker: due runs that no worker has asked for in the last 60 s.'),
-        h('ul', { class: 'stack' }, unserved.map((u) => h('li', {},
-          runs(u.runs, { queue: u.queue, workflow: u.workflow, status: DUE }, `unserved runs of ${u.workflow} on ${u.queue}`),
-          ` of ${u.workflow} on queue ${u.queue}, the oldest waits `, live(unservedKey(u), duration(u.oldest_due_ms)))))],
-      h('ul', { class: 'stack' }, stuck.map((r) => h('li', {}, h('a', { class: 'stub', href: runHash(r.id), 'data-key': 'stub ' + r.id },
-        h('b', {}, r.workflow),
-        h('em', { class: 'badge ' + r.status }, icon(r.status), `${r.status}, `, live(r.id, since(r))),
-        h('span', {}, errorText(r.error_preview) || `on queue ${r.queue}`))))),
-      dead + blocked > stuck.length && stuck.length > 0 &&
-        h('p', {}, h('a', { href: '#/runs?view=action', 'data-key': 'all action' }, `All ${dead + blocked} runs that need action`)),
-      outbox > 0 && h('p', {}, `${outbox} messages wait to be delivered to other shards.`)));
+      stuck.length > 0 && h('ul', { class: 'stack tickets' }, alike(stuck).map((g) => ticket(g, more))),
+      unserved.length > 0 && h('ul', { class: 'gaps', 'aria-label': 'No worker' }, unserved.map(missing)),
+      outbox > 0 && h('p', {}, `${outbox} messages wait to be delivered to other shards.`)),
+    dead + blocked > 0 && h('a', { class: 'all', href: '#/runs?view=action', 'data-key': 'all action' }, `View all ${dead + blocked}`));
+}
+
+// fit hides the tickets that would be cut by the end of the panel, so that it
+// ends on a whole one: "View all" has them. Only a panel of fixed height cuts.
+function fit(box) {
+  const list = box.querySelector('.tickets');
+  if (!list) return;
+  const area = list.parentElement;
+  const items = [...list.children];
+  for (const li of items) li.hidden = false;
+  for (let i = items.length - 1; i > 0 && area.scrollHeight > area.clientHeight + 1; i--) {
+    if (!items[i].querySelector('details[open]')) items[i].hidden = true;
+  }
 }
 
 function people({ queues }) {
   const waiting = queues.filter((q) => q.waiting_for_signal);
   const all = waiting.reduce((n, q) => n + q.waiting_for_signal, 0);
+  // hidden words complete the name: an aria-label would not hold the visible text
+  const link = (query, key, ...content) => h('a', { href: '#/runs?' + new URLSearchParams(query), 'data-key': key }, ...content);
+  const said = (text) => h('span', { class: 'vh' }, text);
   return h('section', { class: 'people' }, h('h2', {}, icon('waiting'), 'Waiting for people'),
-    h('p', {}, runs(all, { view: 'waiting' }, 'runs waiting for a signal'), ' waiting for a signal'),
-    panel('Waiting for a signal, by queue', {}, h('ul', {}, waiting.map((q) => h('li', {},
-      runs(q.waiting_for_signal, { view: 'waiting', queue: q.queue }, `waiting for a signal on ${q.queue}`), ` on queue ${q.queue}`)))));
+    panel('Waiting for a signal, by queue', {}, h('ul', {},
+      h('li', {}, link({ view: 'waiting' }, 'runs waiting for a signal',
+        all ? h('b', { class: 'num' }, String(all)) : [icon('ok'), 'Nobody'], said(' waiting for a signal'))),
+      waiting.map((q) => h('li', {}, link({ view: 'waiting', queue: q.queue }, `waiting for a signal on ${q.queue}`,
+        h('b', {}, String(q.waiting_for_signal)), said(' waiting for a signal on'), ' ', q.queue))))));
 }
 
 // pips draws the running runs against the limit.
@@ -115,6 +186,21 @@ export function queueState(name, limits, health, unserved) {
   return { tone, word, running, limit, max };
 }
 
+// facts are what matters now about a queue, at most two. The rest of its
+// figures are on the Queues page.
+function facts(q) {
+  const { dead, blocked, queued } = q.runs;
+  const fact = (n, shape, word, query) => n && h('a', {
+    href: '#/runs?' + new URLSearchParams(query), 'data-key': `${word} on ${q.queue}`, 'aria-label': `${n} ${word} on ${q.queue}`,
+  }, icon(shape), h('b', {}, String(n)), ' ', word);
+  return [
+    fact(dead, 'dead', 'dead', byStatus(q.queue, 'dead')),
+    fact(blocked, 'blocked', 'blocked', byStatus(q.queue, 'blocked')),
+    fact(queued, 'queued', 'queued', byStatus(q.queue, 'queued')),
+    q.oldest_due_ms >= LONG_WAIT && fact(duration(q.oldest_due_ms), 'waiting', 'wait', { queue: q.queue, status: DUE }),
+  ].filter(Boolean).slice(0, 2);
+}
+
 function queuePass(q, limits, unserved) {
   const { tone, word, running, limit, max } = queueState(q.queue, limits, q, unserved);
   return h('div', { class: `tk pass filled ${tone}` },
@@ -122,13 +208,29 @@ function queuePass(q, limits, unserved) {
       h('span', {}, icon(tone), word)),
     h('p', { class: 'num' }, String(running), h('small', {}, max == null ? 'running' : `of ${limit} running`)),
     max != null && pips(running, max),
-    queueNumbers(q.queue, q));
+    h('div', { class: 'facts3' }, facts(q),
+      h('a', { class: 'go', href: '#/queues', 'data-key': 'figures ' + q.queue, 'aria-label': 'All figures of queue ' + q.queue }, '\u2192')));
+}
+
+// balance gives each card its columns of 12, so that no row is left with one
+// card while others have more: rows differ by one card at most.
+function balance(cards, size, most) {
+  const rows = Math.ceil(cards.length / most);
+  let at = 0;
+  for (let row = 0; row < rows; row++) {
+    const n = Math.floor(cards.length / rows) + (row < cards.length % rows ? 1 : 0);
+    for (let i = 0; i < n; i++) cards[at++].dataset[size] = String(12 / n);
+  }
 }
 
 function health({ queues, unserved }, limits) {
+  const cards = queues.map((q) => queuePass(q, limits.find((l) => l.name === q.queue), unserved));
+  const n = cards.length;
+  balance(cards, 'wide', n <= 6 || n === 9 ? 3 : 4);
+  balance(cards, 'mid', n === 2 || n === 4 ? 2 : 3);
   return h('section', {}, h('h2', {}, 'Queue health'),
-    panel('Queues', {}, queues.length === 0 ? h('p', { class: 'sheet' }, 'No queue has a run that is unfinished or dead.')
-      : h('div', { class: 'passes' }, queues.map((q) => queuePass(q, limits.find((l) => l.name === q.queue), unserved)))));
+    panel('Queues', {}, n === 0 ? h('p', { class: 'sheet' }, 'No queue has a run that is unfinished or dead.')
+      : h('div', { class: 'passes' }, cards)));
 }
 
 // share is one bar, cut in proportion to the results.
@@ -153,21 +255,27 @@ function ended(list) {
   const sum = (s) => list.reduce((n, e) => n + (e.status === s ? e.runs : 0), 0);
   const minutes = [...new Set(list.map((e) => e.minute))].reverse();
   const count = (m, s) => list.find((e) => e.minute === m && e.status === s)?.runs || 0;
+  const results = (some) => h('ul', { class: 'results' }, RESULTS.filter((s) => Boolean(sum(s)) === some)
+    .map((s) => h('li', {}, h('a', {
+      href: '#/runs?' + new URLSearchParams({ status: s }), 'data-key': `${s} runs`, 'aria-label': `${sum(s)} ${s} runs`,
+    }, h('span', { class: 'badge ' + s }, icon(s)), some && h('b', {}, String(sum(s))), ' ', s))));
   return h('section', { class: 'ended' }, h('h2', {}, 'Ended in the last hour'),
     h('div', { class: 'top' }, h('p', { class: 'num' }, String(RESULTS.reduce((n, s) => n + sum(s), 0))),
       share(RESULTS.map((s) => [s, sum(s)]))),
-    h('ul', { class: 'results' }, RESULTS.map((s) => h('li', {}, h('span', { class: 'badge ' + s }, icon(s)),
-      runs(sum(s), { status: s }, `${s} runs`, s)))),
-    minutes.length > 0 && h('details', { 'data-key': 'minutes' }, h('summary', {}, 'Per minute'),
-      h('p', { class: 'muted' }, 'The links above open all runs with that result, of any age.'),
+    results(true),
+    h('details', { 'data-key': 'minutes' }, h('summary', {}, 'Details'),
       panel('Ended per minute', {},
-        table(['Minute', ...RESULTS], minutes.map((m) => [new Date(m).toLocaleTimeString(), ...RESULTS.map((s) => String(count(m, s)))])))));
+        h('p', { class: 'muted' }, 'The result links open all runs with that result, of any age.'),
+        results(false),
+        minutes.length > 0 && table(['Minute', ...RESULTS], minutes.map((m) => [new Date(m).toLocaleTimeString(), ...RESULTS.map((s) => String(count(m, s)))])))));
 }
 
 export function overviewPage() {
   const here = alive();
   const box = h('div', { class: 'overview' }, loading());
   main.replaceChildren(heading('Overview', { class: 'vh' }), box);
+  const resized = new ResizeObserver(() => fit(box));
+  resized.observe(box);
   return {
     refresh: serial(async () => {
       const [o, stuck, limits] = await Promise.all([api('/v1/overview'),
@@ -194,6 +302,7 @@ export function overviewPage() {
         const value = now.get(el.dataset.live);
         if (value !== undefined && el.textContent !== value) el.textContent = value;
       }
+      fit(box);
     }),
   };
 }
