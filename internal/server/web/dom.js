@@ -156,6 +156,13 @@ const boxes = (el) => {
   return [...el.querySelectorAll(el.dataset.rows)].map((row) => row.getBoundingClientRect())
     .map((r) => [r.top - top, r.bottom - top]);
 };
+// A fit resets the height, which stops a scroll under way, so a panel is fitted
+// again only when the window, its rows or what stands around it changed.
+const fitted = new WeakMap();
+const shape = (el) => [innerWidth, innerHeight, el.clientWidth, el.parentElement.clientHeight, el.scrollHeight,
+  el.querySelectorAll(el.dataset.rows).length, el.querySelectorAll('details[open]').length,
+  [...document.fonts].filter((f) => f.status === 'loaded').length,
+  ...[...el.parentElement.children].filter((c) => c !== el && !c.classList.contains('more')).map((c) => c.offsetHeight)].join();
 function whole(el) {
   const at = el.scrollTop;
   Object.assign(el.style, { flex: '', maxHeight: '' });
@@ -187,7 +194,10 @@ function measure() {
   changedSize = false;
   for (const el of main.querySelectorAll('.panel')) {
     if (el.dataset.rows) {
-      if (refit) whole(el);
+      if (refit && fitted.get(el) !== shape(el)) {
+        whole(el);
+        fitted.set(el, shape(el));
+      }
       count(el);
     }
     for (const part of [el, ...el.children]) sizes.observe(part);

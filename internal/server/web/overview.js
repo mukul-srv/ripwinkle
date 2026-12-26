@@ -189,10 +189,11 @@ function follow(box) {
 // A fit resets heights, which stops a scroll under way, so only a new size, a
 // new section, or an opened or focused ticket asks for one.
 const fitted = new WeakMap();
-function fit(box, fonts) {
-  const now = [box.clientWidth, box.clientHeight, ...box.children, ...box.querySelectorAll('details[open], .tickets > li:focus-within')];
+function fit(box) {
+  const fonts = [...document.fonts].filter((f) => f.status === 'loaded').length; // a late font moves the rows
+  const now = [box.clientWidth, box.clientHeight, fonts, ...box.children, ...box.querySelectorAll('details[open], .tickets > li:focus-within')];
   const last = fitted.get(box);
-  if (!fonts && last?.length === now.length && now.every((v, i) => v === last[i])) return follow(box);
+  if (last?.length === now.length && now.every((v, i) => v === last[i])) return follow(box);
   fitted.set(box, now);
   fitNeed(box.querySelector('.need .panel'));
   fitQueues(box.querySelector('.passes'));
@@ -348,7 +349,7 @@ export function overviewPage() {
   resized.observe(box);
   box.addEventListener('toggle', () => fit(box), true);
   box.addEventListener('scroll', () => follow(box), true);
-  void document.fonts.ready.then(() => fit(box, true));
+  void document.fonts.ready.then(() => fit(box));
   return {
     refresh: serial(async () => {
       const [o, stuck, limits] = await Promise.all([api('/v1/overview'),
