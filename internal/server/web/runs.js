@@ -3,8 +3,8 @@
 
 import { api, canWrite, newKey, runPath } from './api.js';
 import {
-  act, alive, app, ask, badge, command, errorText, h, heading, jsonText, loading, main, panel, route, runHash, runLink, say, serial,
-  startCommand, when,
+  act, alive, app, ask, badge, command, duration, errorText, h, heading, jsonText, loading, main, panel, route, runHash, runLink, say,
+  serial, startCommand, when,
 } from './dom.js';
 import { ACTIONS, askDeadline } from './run.js';
 import { table } from './table.js';
@@ -147,13 +147,16 @@ export function runsPage(params, forced) {
   }
 
   const detail = (r) => errorText(r.error_preview) || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`);
+  // the whole ID and the times are on the page of the run
+  const short = (r) => h('a', {
+    class: 'id', href: runHash(r.id), 'data-key': 'run ' + r.id, 'aria-label': r.id, title: r.id,
+  }, r.id.slice(-8));
   const list = table([
     ['State', (r) => [badge(r.status), r.dismissed_at && h('span', { class: 'muted' }, ' dismissed')]],
     ['Workflow', (r) => r.workflow],
     ['Queue', (r) => r.queue],
-    ['ID', (r) => runLink(r.id)],
-    ['Created', (r) => when(r.created_at)],
-    ['Detail', detail],
+    ['Run', (r) => [short(r), detail(r) && h('span', { class: 'why', title: detail(r) }, detail(r))]],
+    ['Created', (r) => h('span', { title: when(r.created_at) }, `${duration(Date.now() - Date.parse(r.created_at))} ago`), true],
   ], canWrite() ? { selected, onSelect: () => { everything = false; drawSelection(); } } : {});
 
   const newer = h('button', { type: 'button', onclick: () => go(address(chosen, cursors.slice(0, -1))) }, 'Newer');
@@ -188,7 +191,6 @@ export function runsPage(params, forced) {
     shownIDs = ids;
     list.update(rows);
     list.el.hidden = !rows.length;
-    list.el.classList.toggle('nodetail', !rows.some(detail));
     bar.hidden = !canWrite() || !rows.length;
     older.hidden = !next;
     drawSelection();
@@ -331,7 +333,9 @@ export function runsPage(params, forced) {
   const tabs = h('nav', { 'aria-label': 'Saved views', class: 'tabs' }, Object.entries(VIEWS).map(([name, v]) => h('a', {
     href: '#/runs' + (name === 'all' ? '' : '?view=' + name), 'aria-current': name === view && 'page',
   }, v.label)));
-  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Runs'), tabs, canWrite() ? startForm() : ''),
-    h('div', { class: 'sheet filters' }, form, open), bar, result, panel('Runs', { class: 'tablebox' }, note, list.el), paging);
+  const search = h('details', { class: 'search', open: Object.keys(chosen).length > 0 },
+    h('summary', {}, 'Search'), h('div', { class: 'filters' }, form, open));
+  main.replaceChildren(h('div', { class: 'pagehead' }, heading('Runs'), tabs, search, canWrite() ? startForm() : ''),
+    bar, result, panel('Runs', { class: 'tablebox', 'data-rows': 'tbody tr' }, note, list.el), h('p', { class: 'more' }), paging);
   return { refresh };
 }

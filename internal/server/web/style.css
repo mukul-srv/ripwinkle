@@ -105,9 +105,11 @@ dl > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 12px;
 dt { color: var(--text-2); }
 .pagehead { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
 .pagehead > details[open] { flex-basis: 100%; order: 2; background: var(--surface); border-radius: 30px; padding: 6px 22px 18px; }
+.search > summary { padding-inline: 8px; }
 .filters { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; }
 .filters > form:first-child { flex: 1 1 32rem; }
 .filters > form:last-child { flex: 0 1 20rem; flex-wrap: nowrap; }
+.pagehead > .search[open] .filters { margin-top: 4px; }
 .bulk { align-items: center; padding: 0 0 0 4px; }
 
 /* log in and dialogs */
@@ -243,12 +245,13 @@ table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .9
 th, td { text-align: left; vertical-align: middle; padding: 0 12px; height: 44px; border-bottom: 1px solid var(--bg); }
 th { padding-block: 10px; }
 td[data-label="Created"], td[data-label="State"] { white-space: nowrap; }
-.nodetail [data-label="Detail"], .nodetail th:last-child { display: none; }
-.nodetail th:nth-last-child(2) { border-top-right-radius: 22px; }
+td[data-label="Workflow"] { font-stretch: 125%; font-weight: 800; font-size: 1.05rem; }
+tbody td { height: 56px; }
+.id { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font-family: ui-monospace, Consolas, monospace; font-size: .875rem; }
+td .why { display: inline-block; vertical-align: middle; margin-left: 12px; max-width: 22rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .875rem; color: var(--text-2); }
 th { position: sticky; top: 0; background: var(--surface); border-bottom: 2px solid var(--line); font-size: .875rem; z-index: 1; }
 th:first-child { border-top-left-radius: 22px; }
 th:last-child { border-top-right-radius: 22px; }
-td[data-label="Detail"] { max-width: 18rem; }
 .tablebox { min-width: 0; }
 
 /* lists of cards: queues, schedules, workers */
@@ -327,9 +330,13 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   thead { display: none; }
   tr { background: var(--surface); border-radius: 22px; padding: 10px 16px; margin-bottom: 10px; }
   td { border: 0; padding: 2px 0; height: auto; }
-  td[data-label="Detail"] { max-width: none; }
+  tbody td { height: auto; }
+  tbody tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; }
+  td[data-label="Run"] { order: 1; flex-basis: 100%; }
+  td .why { max-width: calc(100% - 100px); margin-left: 8px; }
   td:empty { display: none; }
-  td[data-label]:not([data-label="State"])::before { content: attr(data-label) ": "; color: var(--text-2); }
+  td[data-label="Queue"] { color: var(--text-2); }
+  td[data-label="Created"] { margin-left: auto; color: var(--text-2); font-size: .875rem; }
   .filters > form:first-child, .filters > form:last-child { flex: 1 1 100%; flex-wrap: wrap; }
   nav a { padding: 0 12px; }
 }
