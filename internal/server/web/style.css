@@ -272,6 +272,10 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 .head > div { padding: 10px 22px; }
 .head h1 { font-size: clamp(2rem, min(5vw, 8vh), 6.5rem); line-height: .95; letter-spacing: -.04em; }
 .head h1 .icon { width: .6em; height: .6em; }
+.head .why:empty { display: none; }
+.stats { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 8px; }
+.stats li { display: flex; flex-direction: column; font-size: .875rem; font-weight: 600; }
+.stats b { font-size: 1.8rem; }
 .head .why { font-size: 1.05rem; margin-top: 4px; max-width: 48em; max-height: 4.2em; overflow: auto; }
 .acts { display: flex; flex-direction: column; justify-content: center; gap: 8px; border-top: 3px dashed var(--line); }
 .acts .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -282,9 +286,16 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 .facts h2, .steps h2 { margin-bottom: 8px; }
 .facts > *, .steps > * { min-width: 0; }
 .facts { background: var(--surface); border-radius: 22px; padding: 16px 20px; }
-.steps .card { background: var(--surface); }
+.steps .card { background: var(--surface); padding: 6px 18px; }
 .steps .card + .card { margin-top: 10px; }
-.steps form, .steps .send { background: var(--surface); border-radius: 22px; padding: 10px 18px; }
+.steps .event summary { min-height: 44px; font-weight: 600; font-size: .9375rem; }
+.steps h3 { margin: 26px 0 10px; padding-top: 16px; border-top: 3px dashed var(--line); }
+.steps .fork, .steps .send { background: var(--surface); border-radius: 22px; padding: 6px 18px; }
+.steps .fork { margin-top: 14px; }
+.steps .fork form { padding: 0 0 10px; }
+.time { font-stretch: 125%; font-size: 1.15rem; margin-left: auto; }
+.dur { display: block; flex-basis: 100%; height: 6px; fill: var(--text-2); }
+.dur.failed { fill: var(--bad); stroke: var(--text); }
 .steps .send form { padding: 0 0 8px; }
 .card .superseded { border-left: 3px dashed var(--line); padding-left: 10px; color: var(--text-2); }
 .card ul { margin: 6px 0; }
@@ -297,13 +308,11 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 .legend { align-items: center; gap: 0 12px; }
 .legend svg { display: inline; }
 .pick { cursor: pointer; }
-.band { fill: var(--raised); stroke: var(--line); }
+.band { fill: var(--raised); }
 .band.odd { fill: var(--bg); }
-.chart svg.tear { overflow: visible; }
-.tear path { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
 .edge { stroke: var(--line); }
 .edge.approximate { stroke-dasharray: 3 3; }
-.crashed .edge { stroke: none; }
+.crashed .edge { stroke: var(--text); stroke-width: 4; stroke-dasharray: none; }
 .crashed text { font-weight: 800; }
 .fold rect { fill: var(--idle); opacity: .5; }
 .unwind { stroke: currentColor; stroke-width: 2; stroke-dasharray: 8 4; }
@@ -374,7 +383,7 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   .split { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   .split .timeline { flex: 0 1 auto; }
   .timeline .panel { flex: 0 1 auto; }
-  .split .facts { flex: 1 1 0; min-height: 5rem; }
+  .split .facts { flex: 0 1 auto; min-height: 5rem; }
   .split > .steps { display: flex; gap: 12px; }
 }
 /* a short window: the same parts, closer */

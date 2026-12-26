@@ -29,15 +29,6 @@ const percent = (n) => `${(n * 100).toFixed(3)}%`;
 const title = (text) => svg('title', {}, document.createTextNode(text));
 const text = (value, attrs) => svg('text', attrs, document.createTextNode(value));
 const label = (row) => (row.seq == null ? row.name : `${row.seq}. ${row.name}`);
-// tear is the torn edge of the pass of a worker that crashed (to -1, into the
-// left side of it) or that took over (to 1).
-function tear(at, to, height) {
-  const teeth = Math.ceil((height - 12) / 12);
-  const points = Array.from({ length: teeth + 1 }, (_, i) => `L${to * (i % 2 ? 10 : 3)} ${Math.min(height - 12, i * 12)}`);
-  return svg('svg', { x: percent(at), y: 12, width: 1, height: height - 12, class: 'tear' },
-    svg('path', { d: `M0 0 ${points.join(' ')} L0 ${height - 12}`, pathLength: 1 }));
-}
-
 // an attempt that a retry delay follows, or that ended its step badly, failed
 const failed = (row, i) => ['attempt', 'undo', 'gateway'].includes(row.segments[i].kind) &&
   (row.segments[i + 1]?.kind === 'retry' || (i === row.segments.length - 1 && row.state === 'failed'));
@@ -55,19 +46,16 @@ function chart(t, rows, select) {
   for (const [i, claim] of t.claims.entries()) {
     const from = x(claim.from);
     const to = x(claim.to);
-    // on a phone the torn right edge of a narrow band needs the room left of the name
-    const dx = narrow && claim.crashed && !t.claims[i - 1]?.crashed ? 4 : 14;
+    const dx = 6;
     plot.append(svg('g', { class: 'claim' + (claim.crashed ? ' crashed' : '') },
       svg('rect', { ...span(from, to, 0.004), y: 12, height: height - 12, class: i % 2 ? 'band odd' : 'band' },
         title(`${claim.worker}, epoch ${claim.epoch}${claim.crashed ? ', crashed' : ''}${claim.approximate ? ', end is approximate' : ''}`)),
       svg('line', { x1: percent(to), x2: percent(to), y1: 12, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
-      claim.crashed && tear(to, -1, height),
-      t.claims[i - 1]?.crashed && tear(from, 1, height),
-      text(claim.crashed && !narrow ? `${claim.worker} (crashed)` : claim.worker, {
+      text(claim.crashed && !narrow ? `\u2715 ${claim.worker} (crashed)` : claim.worker, {
         x: percent(from), dx, y: 26, class: 'worker', 'data-from': from,
         'data-to': i + 1 < t.claims.length ? x(t.claims[i + 1].from) : 1,
       }),
-      claim.crashed && narrow && text('crashed', { x: percent(from), dx, y: 40 })));
+      claim.crashed && narrow && text('\u2715 crashed', { x: percent(from), dx, y: 40 })));
   }
   for (const fold of folds) {
     plot.append(svg('g', { class: 'fold' },
@@ -118,7 +106,7 @@ function fit(plot) {
 
 // legend names the colours of the chart. It stays in sight while the chart scrolls.
 export const legend = () => h('div', { class: 'row muted legend', 'aria-hidden': 'true', hidden: true },
-  Object.entries(KINDS).map(([kind, name]) => h('span', {},
+  Object.entries(KINDS).map(([kind, name]) => h('span', { 'data-kind': kind },
     svg('svg', { width: 10, height: 10, class: 'plot' }, svg('rect', { width: 10, height: 10, class: 'bar ' + kind })), ' ' + name)));
 
 // events shows the events of a row. A value that the server left out of the
@@ -157,20 +145,26 @@ function runRow(runID, row) {
   const [e] = row.events;
   const { claim } = row;
   const wait = row.segments[0];
-  return h('li', {},
-    h('div', {}, row.name),
+  return h('li', { class: 'event' }, h('details', { 'data-key': 'run row ' + e.id },
+    h('summary', {}, row.name),
     h('div', { class: 'muted' }, when(e.created_at)),
     claim && h('div', { class: 'muted' }, `${claim.worker}, last event ${when(claim.to)}` +
       (claim.approximate ? ' (approximate end)' : '') + (claim.crashed ? ', crashed' : '')),
     wait && h('div', { class: 'muted' }, `queue wait ${length(wait.to - wait.from)}`),
-    (e.data != null || e.omitted) && events(runID, 'event ' + e.id, 'Data', row.events));
+    (e.data != null || e.omitted) && events(runID, 'event ' + e.id, 'Data', row.events)));
 }
 
-function stepRow(runID, row, forkFrom, select) {
+const spent = ({ segments }) => (segments.length ? segments[segments.length - 1].to - segments[0].from : 0);
+
+// meter is the time of a step against the longest one.
+const meter = (share, state) => svg('svg', { class: 'dur ' + state, 'aria-hidden': 'true' },
+  svg('rect', { width: percent(Math.max(share, 0.02)), height: '100%', rx: 3 }));
+
+function stepRow(runID, row, forkFrom, select, longest) {
   const [first] = row.events;
   const last = row.events[row.events.length - 1];
   const segments = row.segments;
-  const total = segments.length ? segments[segments.length - 1].to - segments[0].from : 0;
+  const total = spent(row);
   const tries = segments.filter((s) => ['attempt', 'undo', 'gateway'].includes(s.kind)).length;
   const child = row.events.find((e) => e.data?.child_run_id)?.data.child_run_id;
   const other = (name, to) => h('button', { type: 'button', 'data-key': `go ${row.id} ${to.id}`, onclick: () => select(to.id) },
@@ -178,8 +172,10 @@ function stepRow(runID, row, forkFrom, select) {
   return h('li', { class: row.superseded && 'superseded' },
     h('details', { 'data-key': 'row ' + row.id },
       h('summary', {}, h('strong', {}, label(row)), ' ', badge(row.state), ' ',
-        h('span', { class: 'muted' }, [total ? length(total) : '', tries > 1 ? `${tries} attempts` : '',
-          row.undo ? 'compensation' : '', row.superseded ? 'superseded by a retry' : ''].filter(Boolean).join(' · '))),
+        total > 0 && h('b', { class: 'time' }, length(total)), ' ',
+        h('span', { class: 'muted' }, [tries > 1 ? `${tries} attempts` : '',
+          row.undo ? 'compensation' : '', row.superseded ? 'superseded by a retry' : ''].filter(Boolean).join(' · ')),
+        total > 0 && longest > 0 && meter(total / longest, row.state)),
       h('div', { class: 'muted' }, `${last.type.replaceAll('_', ' ')} · ${when(first.created_at)}`),
       segments.length > 0 && h('ul', {}, segments.map((s, i) => h('li', {},
         `${KINDS[s.kind]}: ${s.open ? 'not over yet' : length(s.to - s.from)}${failed(row, i) ? ', failed' : ''}`))),
@@ -191,7 +187,7 @@ function stepRow(runID, row, forkFrom, select) {
       }, `Fork from step ${row.seq}`),
       row.replaced.length > 0 && h('details', { 'data-key': 'replaced ' + row.id },
         h('summary', {}, `Superseded (${row.replaced.length})`),
-        h('ol', { class: 'plain' }, row.replaced.map((r) => stepRow(runID, { ...r, replaced: [] }, null, select))))));
+        h('ol', { class: 'plain' }, row.replaced.map((r) => stepRow(runID, { ...r, replaced: [] }, null, select, longest))))));
 }
 
 // timelineView draws into box. draw returns the rows, for the open waits.
@@ -228,15 +224,17 @@ export function timelineView(runID, chartBox, box, forkFrom) {
       enter(drawn);
     }
     let unwinding = false;
+    const longest = Math.max(0, ...rows.filter((r) => r.seq != null).map(spent));
     sync(list, rows.flatMap((row) => {
       const heading = row.events[0].type === 'unwind_started' && !unwinding;
       unwinding ||= heading;
       const signature = [row.events.length, row.superseded, row.replaced?.length, row.undoneBy?.length, row.undoes?.id,
-        row.claim?.to, row.claim?.crashed, row.segments.length, canFork].join(' ');
+        row.claim?.to, row.claim?.crashed, row.segments.length, canFork,
+        row.seq != null && Math.round((spent(row) / longest) * 50)].join(' ');
       return [
         heading && ['unwind', '', () => h('h3', {}, 'Unwind')],
         [String(row.id), signature, () => h('div', { class: 'card' }, h('ol', { class: 'plain' },
-          row.seq == null ? runRow(runID, row) : stepRow(runID, row, canFork && forkFrom, select)))],
+          row.seq == null ? runRow(runID, row) : stepRow(runID, row, canFork && forkFrom, select, longest)))],
       ];
     }));
     const hidden = t.rows.length - rows.length;

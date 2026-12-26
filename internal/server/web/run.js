@@ -2,9 +2,11 @@
 
 import { api, canWrite, newKey, rounded, runPath } from './api.js';
 import {
-  act, alive, ask, badge, h, heading, icon, jsonText, loading, main, panel, payload, route, runHash, runLink, say, serial, sync, when,
+  act, alive, ask, badge, h, heading, icon, jsonText, live, loading, main, panel, payload, refreshLive, route, runHash, runLink, say, serial,
+  sync, when,
 } from './dom.js';
 import { legend, timelineView } from './timeline-view.js';
+import { length } from './timeline.js';
 
 // What can be done to a run, here and in bulk.
 export const ACTIONS = {
@@ -49,7 +51,7 @@ const undone = (run, events) => run.status === 'dead' && run.unwind_at != null &
 const forkPoint = (run, rows) => Math.min(run.unwind_at, ...rows.filter((r) => r.seq != null && !r.undo && !r.superseded &&
   (r.state === 'failed' || r.events.some((e) => e.data?.undo === true))).map((r) => r.seq));
 
-// reason is the one sentence under the name of the run.
+// reason is the one sentence under the name of the run, where there is something to explain.
 function reason(run, rows) {
   const failed = rows.findLast((r) => r.seq != null && !r.undo && !r.superseded && r.state === 'failed');
   if (run.error) {
@@ -57,9 +59,21 @@ function reason(run, rows) {
     return [h('strong', {}, `${failed ? failed.name + ' failed: ' : ''}${run.error.message || run.error.code}.`),
       back > 0 && ` ${back} ${back === 1 ? 'step was' : 'steps were'} compensated, last one first.`];
   }
-  if (run.status === 'running') return `On queue ${run.queue}, held by ${run.worker_id}.`;
   if (run.status === 'waiting' && run.waiting_for?.length) return `Waits for the signal ${run.waiting_for.join(', ')}.`;
-  return `On queue ${run.queue}. ${run.finished_at ? 'Finished ' + when(run.finished_at) : 'Created ' + when(run.created_at)}.`;
+  return '';
+}
+
+const took = (run) => length((run.finished_at ? Date.parse(run.finished_at) : Date.now()) - Date.parse(run.created_at));
+
+// figures are the few numbers of a run that are read first.
+function figures(run, rows) {
+  const steps = rows.filter((r) => r.seq != null && !r.undo && !r.superseded).length;
+  return [
+    [live('took', took(run)), run.finished_at ? 'total' : 'so far'],
+    [String(steps), steps === 1 ? 'step' : 'steps'],
+    run.crashes > 0 && [String(run.crashes), run.crashes === 1 ? 'crash' : 'crashes'],
+    [run.queue, 'queue'],
+  ].filter(Boolean).map(([value, label]) => h('li', {}, h('b', { class: 'num' }, value), ' ', h('span', {}, label)));
 }
 
 // openWait describes a position of an unfinished run that has no result yet.
@@ -94,7 +108,8 @@ export function runPage(id) {
   const acts = h('div', { class: 'acts', hidden: true }, actions, noRetry);
   const carried = route.tone === null ? '' : ` morph ${route.tone}`;
   route.tone = null;
-  const head = h('section', { class: 'tk head filled' + carried }, h('div', {}, title, why), acts);
+  const stats = h('ul', { class: 'stats' });
+  const head = h('section', { class: 'tk head filled' + carried }, h('div', {}, title, why, stats), acts);
   let rows = [];
   const data = h('div', {});
   const waits = block('Open waits');
@@ -134,8 +149,7 @@ export function runPage(id) {
 
   const from = h('input', { type: 'number', min: '0', step: '1', value: '0', required: true });
   const input = h('textarea', { spellcheck: 'false' });
-  const forkForm = h('form', {
-    hidden: true,
+  const forkFields = h('form', {
     onsubmit: (e) => {
       e.preventDefault();
       void act(e.submitter || from, async () => {
@@ -144,12 +158,17 @@ export function runPage(id) {
         if (here()) location.hash = runHash(fork.id);
       });
     },
-  }, h('h2', {}, 'Fork'),
-  h('p', { class: 'muted' }, 'A new run that keeps the results before this step and runs the rest again.'),
+  }, h('p', { class: 'muted' }, 'A new run that keeps the results before this step and runs the rest again.'),
   h('div', { class: 'row' }, h('label', {}, 'From step', from)),
   h('label', {}, 'New input (JSON, empty keeps the input)', input),
   h('p', {}, h('button', {}, 'Fork run')));
-  const forkFrom = (seq) => { from.value = seq; from.focus(); forkForm.scrollIntoView(); };
+  const forkForm = h('details', { class: 'fork', hidden: true }, h('summary', {}, 'Fork'), forkFields);
+  const forkFrom = (seq) => {
+    from.value = seq;
+    forkForm.open = true;
+    from.focus();
+    forkForm.scrollIntoView({ block: 'nearest' });
+  };
   const picture = h('div', {});
   const draw = timelineView(id, picture, steps, forkFrom);
   const kinds = legend();
@@ -203,7 +222,7 @@ export function runPage(id) {
         (run.near_history_limit ? ' (near the limit)' : '') + (run.history_pruned ? ' (pruned)' : '')],
       ['Parent', run.parent_id, () => runLink(run.parent_id)]];
     let list = summary.querySelector('dl');
-    if (!list) summary.replaceChildren(list = h('dl', {}));
+    if (!list) summary.replaceChildren(h('details', { 'data-key': 'all details' }, h('summary', {}, 'Details'), list = h('dl', {})));
     sync(list, rows.filter(([, v]) => v).map(([k, v, make]) => [k, String(v), () => h('div', {}, h('dt', {}, k), h('dd', {}, make ? make() : v))]));
     const value = (label, v) => [label, JSON.stringify(v), () => payload(label, label, v)];
     sync(data, [value('Input', run.input), run.output !== undefined && value('Output', run.output), run.error && value('Error', run.error)]);
@@ -248,12 +267,16 @@ export function runPage(id) {
     const items = draw(run, events, canWrite());
     rows = items;
     kinds.hidden = !picture.querySelector('.chart');
+    // only the kinds that are drawn
+    for (const el of kinds.children) el.hidden = !picture.querySelector('.bar.' + el.dataset.kind);
     head.className = `tk head filled ${run.status}`;
     const name = `${run.workflow} ${TITLES[run.status] || run.status}`;
     if (title.dataset.name !== name) title.replaceChildren(icon(run.status), h('span', { class: 'vh' }, 'Run: '), name);
     title.dataset.name = name;
     sync(why, [['why', JSON.stringify([run.status, run.error, run.worker_id, run.waiting_for, events.length]),
       () => h('span', {}, reason(run, items))]]);
+    sync(stats, figures(run, items).map((li, i) => [String(i), li.textContent.replace(/^.* (total|so far)$/, '$1'), () => li]));
+    refreshLive(stats, new Map([['took', took(run)]]));
     const ended = ['succeeded', 'dead', 'cancelled', 'continued'].includes(run.status);
     if (canWrite()) {
       acts.hidden = false;
@@ -291,6 +314,7 @@ export function runPage(id) {
     h('div', {},
       h('section', { class: 'timeline' }, h('h2', {}, 'Timeline'), panel('Timeline', {}, picture), kinds),
       panel('Run details', { class: 'facts' }, summary, data, children.section, sent.section)),
-    h('div', {}, panel('Steps', { class: 'steps' }, signalForm, waits.section, h('h2', {}, 'Steps'), steps, forkForm))));
+    h('div', {}, panel('Steps', { class: 'steps', 'data-rows': '.card, .send, .fork' }, signalForm, waits.section, h('h2', {}, 'Steps'), steps, forkForm),
+      h('p', { class: 'more' }))));
   return { refresh: serial(load) };
 }

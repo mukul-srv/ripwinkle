@@ -84,16 +84,12 @@ export function changed(old, fresh) {
   };
 }
 
-// enter draws the timeline once: the passes from left to right, then the crash
-// edge tears and the undo steps appear in order.
+// enter draws the timeline once: the passes from left to right, then the undo
+// steps appear in order.
 export function enter(chart) {
   for (const bar of chart.querySelectorAll('.plot .bar:not(.undo)')) {
     animate(bar, [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
       ENTER / 2, (parseFloat(bar.getAttribute('x')) / 100) * (ENTER / 2) || 0);
-  }
-  for (const edge of chart.querySelectorAll('.tear path')) {
-    animate(edge, [{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }],
-      ENTER - MID, MID);
   }
   const undo = [...chart.querySelectorAll('.plot .bar.undo')];
   undo.forEach((bar, i) => animate(bar, [{ opacity: 0, translate: '0 -6px' }, { opacity: 1, translate: '0 0' }],
