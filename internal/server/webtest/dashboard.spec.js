@@ -137,6 +137,7 @@ test('each run filter narrows the list', async ({ page }) => {
   for (const [label, value, want] of cases) {
     await go(page, '#/runs');
     await expect(page.getByRole('link', { name: 'Clear filters' })).toHaveCount(0);
+    await page.getByText('Search', { exact: true }).click();
     if (!['Status', 'Workflow', 'Queue'].includes(label)) await page.getByText('More filters').click();
     // the label of a list holds its options too, so lists are found by their role
     if (label === 'Status' || label === 'Dismissed') await filters.getByRole('combobox', { name: label }).selectOption(value);
@@ -726,6 +727,7 @@ test('a paused queue is marked, and resumed', async ({ page }) => {
   await expect(pass.locator('h2 svg[data-icon=idle]')).toHaveCount(1);
   await go(page, '#/queues');
   const form = page.getByRole('form', { name: 'Limits of queue other' });
+  await form.getByText('Limits and counts').click();
   await expect(form.getByLabel('Paused')).toBeChecked();
   await form.getByLabel('Paused').uncheck();
   await form.getByRole('button', { name: 'Save' }).click();
@@ -825,6 +827,7 @@ test('a fork that the server refuses says why, in sight', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 });
   await logIn(page);
   await go(page, '#/run/' + id);
+  await page.locator('#main summary', { hasText: /^Fork$/ }).click();
   await page.getByRole('button', { name: 'Fork run' }).click();
   await expect(page.getByRole('alert')).toContainText(message);
   await expect(page.getByRole('alert')).toBeInViewport();
@@ -953,4 +956,57 @@ test('a long worker name stays inside the chart on a phone', async ({ page }) =>
   const [right, edge] = await name.evaluate((el) => [el.getBoundingClientRect().right,
     el.closest('.plot').getBoundingClientRect().right]);
   expect(right).toBeLessThanOrEqual(edge + 0.01); // the two sides are rounded on their own
+});
+
+test('a list of runs ends on a whole row, says how many follow, and links each by a short ID', async ({ page }) => {
+  for (let i = 0; i < 30; i++) await call('/v1/runs', 'POST', { workflow: 'listed' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await logIn(page);
+  await go(page, '#/runs?workflow=listed');
+  await expect(rows(page)).toHaveCount(30);
+  const link = rows(page).first().getByRole('link');
+  const id = await link.getAttribute('title');
+  await expect(link).toHaveAccessibleName(`${id.slice(-8)}, full ID ${id}`);
+  await expect(link).toHaveText(id.slice(-8));
+  await expect(rows(page).first().locator('td[data-label=Created]')).toHaveText(/^\d+ s ago$/);
+  await expect(page.locator('#main > .more')).toHaveText(/^\u2193 \d+ more$/);
+  const panel = page.getByRole('region', { name: 'Runs', exact: true });
+  const halves = () => panel.evaluate((el) => {
+    const end = el.getBoundingClientRect().bottom;
+    return [...el.querySelectorAll('tbody tr')].map((r) => r.getBoundingClientRect())
+      .filter((r) => r.top < end - 1 && r.bottom > end + 1).length;
+  });
+  await expect.poll(halves).toBe(0);
+  // at the end nothing follows
+  await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(page.locator('#main > .more')).toHaveText('');
+  // the page holds the whole ID
+  await link.click();
+  await expect(page.locator('#main dl')).toContainText(id);
+});
+
+test('folded parts of a run, a queue and a schedule open to what they hold', async ({ page }) => {
+  await seedTimeline();
+  await call('/v1/schedules/folded', 'PUT', { cron: '@every 1h', workflow: 'report', overlap: 'allow', input: null });
+  await logIn(page);
+  await go(page, '#/run/' + await runID('timeline'));
+  await expect(page.getByLabel('From step')).toBeHidden();
+  await page.locator('#main summary', { hasText: /^Fork$/ }).click();
+  await expect(page.getByLabel('From step')).toBeVisible();
+  await expect(page.locator('#main .stats')).toContainText('total');
+  // the legend names only what is drawn
+  await expect(page.locator('#main .legend > span:visible', { hasText: 'gateway' })).toHaveCount(0);
+  await expect(page.locator('#main .legend > span:visible', { hasText: 'compensation' })).toHaveCount(1);
+  await go(page, '#/queues');
+  const form = page.getByRole('form', { name: 'Limits of queue default', exact: true });
+  await expect(form.locator('.big')).toContainText('running');
+  await expect(form.getByLabel('Max depth')).toBeHidden();
+  await form.getByText('Limits and counts').click();
+  await expect(form.getByLabel('Max depth')).toBeVisible();
+  await go(page, '#/schedules');
+  const card = page.locator('.tk', { has: page.getByRole('heading', { name: 'folded' }) });
+  await expect(card.locator('.big')).toContainText(/\d+ min to the next run/);
+  await expect(card.getByText('allow', { exact: true })).toBeHidden();
+  await card.getByText('Details').click();
+  await expect(card.getByText('allow', { exact: true })).toBeVisible();
 });
