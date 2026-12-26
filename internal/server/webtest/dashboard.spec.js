@@ -69,7 +69,7 @@ test.describe('login and role', () => {
     await logIn(page, TOKENS.read);
     await expect(page.locator('#role')).toHaveText('read only');
     const writes = page.locator('#main button:visible')
-      .filter({ hasText: /Start|Send|Save|Pause|Delete|Edit|Run now|Retry|Cancel|Dismiss|Fork/ });
+      .filter({ hasText: /Start|Send|Save|Pause|Delete|Edit|Run now|Retry|Cancel|Dismiss|Fork|Resume/ });
     await visit(page, async (hash) => {
       await expect(writes, hash).toHaveCount(0);
       await expect(page.locator('#main input[type=checkbox]:enabled:visible'), hash).toHaveCount(0);
@@ -210,13 +210,15 @@ test('the page recovers when the server restarts', async ({ page, server }) => {
   await expect(page.getByRole('alert')).toHaveText('');
 });
 
-test('no page scrolls sideways at 390 px', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await logIn(page);
-  await visit(page, async (hash) => {
-    expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(390);
+for (const width of [390, 400]) {
+  test(`no page scrolls sideways at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await logIn(page);
+    await visit(page, async (hash) => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(width);
+    });
   });
-});
+}
 
 test('the keyboard alone does the work', async ({ page, browserName }) => {
   // Safari on macOS moves to links with Alt+Tab. Other WebKit builds have no key
@@ -326,7 +328,21 @@ test('a long history shows the latest rows first', async ({ page }) => {
   await expect(summaries).toHaveCount(600);
 });
 
-const SCREENS = [{ width: 1440, height: 900 }, { width: 1280, height: 720 }];
+const SCREENS = [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 1024, height: 700 }];
+// what is in the window of a page that does not scroll, yet cannot be seen
+const clipped = (page) => page.evaluate(() => {
+  const scrolls = (el) => {
+    for (let p = el.parentElement; p && p.id !== 'main'; p = p.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return true;
+    }
+    return false;
+  };
+  return [...document.querySelectorAll('#main *')].filter((el) => {
+    if (el.parentElement.closest('svg, .vh, thead') || el.closest('.vh, thead') || !el.checkVisibility() || scrolls(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && (r.right > innerWidth + 1 || r.bottom > innerHeight + 1);
+  }).map((el) => `${el.tagName} ${el.getAttribute('class')} ${el.textContent.slice(0, 30)}`).slice(0, 5);
+});
 // how far the page, and the part under the menu, are taller than the window
 const overflow = (page) => page.evaluate(() => {
   const main = document.getElementById('main');
@@ -346,7 +362,22 @@ test('no page scrolls on a desktop screen', async ({ page }) => {
       await expect(heading(page, name)).toBeVisible();
       await expect(page.locator('#main .loading')).toHaveCount(0);
       expect(await overflow(page), `${hash} at ${size.width}`).toEqual({ page: 0, main: 0, at: 0 });
+      expect(await clipped(page), `${hash} at ${size.width}`).toEqual([]);
     }
+  }
+});
+
+const fits = (panel) => panel.evaluate((el) => el.scrollHeight - el.clientHeight);
+
+test('five queues fit the overview', async ({ page }) => {
+  for (const queue of ['q-a', 'q-b', 'q-c']) await call('/v1/runs', 'POST', { workflow: 'fit', queue });
+  await logIn(page);
+  const queues = page.getByRole('region', { name: 'Queues', exact: true });
+  for (const size of SCREENS.slice(0, 2)) {
+    await page.setViewportSize(size);
+    await expect(queues.locator('.pass')).toHaveCount(5);
+    expect(await fits(queues), `${size.width}`).toBeLessThanOrEqual(1);
+    await expect(queues).not.toHaveAttribute('tabindex');
   }
 });
 
@@ -383,4 +414,168 @@ test('long lists scroll in their panel', async ({ page }) => {
     await expect(heading(page, 'Queues')).toBeVisible();
     await reaches('Queues', 'form');
   }
+});
+
+// unwound makes a run that started to unwind and then ended with status.
+async function unwound(workflow, status, undo) {
+  await call('/v1/runs', 'POST', { workflow });
+  const { run, epoch } = await claim(workflow);
+  const path = `/v1/worker/runs/${run.id}`;
+  const write = (...events) => call(path + '/events', 'POST', { epoch, events }, TOKENS.worker);
+  const event = (seq, type, name, data) => ({ seq, type, name, fp: `${name}${seq}`, data });
+  const error = { code: 'error', message: `the ${workflow} failed` };
+  const names = ['quote', 'reserve', 'charge'];
+  for (let seq = 0; seq < 3; seq++) {
+    await write(event(seq, 'step_intent', names[seq], { undo }));
+    await write(event(seq, 'step_completed', names[seq], { attempt: 1, result: null }));
+  }
+  await write(event(3, 'step_intent', 'ship', {}));
+  await write(event(3, 'step_failed', 'ship', { attempt: 1, error }));
+  await write({ type: 'unwind_started', data: { reason: 'error' } });
+  if (undo) {
+    for (let seq = 4; seq < 7; seq++) {
+      await write(event(seq, 'step_intent', 'undo ' + names[6 - seq], {}));
+      await write(event(seq, 'step_completed', 'undo ' + names[6 - seq], { attempt: 1, result: null }));
+    }
+  }
+  await call(path + '/finish', 'POST', { epoch, status, error }, TOKENS.worker);
+  return run.id;
+}
+const retry = (page) => page.getByRole('button', { name: 'Retry', exact: true });
+
+test('an unwound dead run is forked, not retried, and its timeline fits', async ({ page }) => {
+  const id = await unwound('undone', 'dead', true);
+  await expect(call(`/v1/runs/${id}/retry`, 'POST', {})).rejects.toThrow('compensated');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  await expect(page.getByRole('heading', { name: 'Timeline' })).toBeVisible();
+  await expect(page.locator('#main .chart')).toContainText('ship');
+  expect(await fits(page.getByRole('region', { name: 'Timeline', exact: true }))).toBeLessThanOrEqual(1);
+  await expect(page.locator('#main .legend')).toBeInViewport();
+  await expect(retry(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Fork from step 0' }).first()).toBeVisible();
+});
+
+test('a fork after nothing was compensated starts at the failed step', async ({ page }) => {
+  const id = await unwound('plain', 'dead', false);
+  await expect(call(`/v1/runs/${id}/retry`, 'POST', {})).rejects.toThrow('compensated');
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  await expect(retry(page)).toHaveCount(0);
+  await page.locator('[data-key="fork head"]').click();
+  await expect(page.getByLabel('From step')).toHaveValue('3');
+  // the server takes what the page proposes
+  await call(`/v1/runs/${id}/fork`, 'POST', { from_seq: 3 });
+});
+
+test('a run blocked while it unwinds can be retried', async ({ page }) => {
+  const id = await unwound('stopped', 'blocked', true);
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  await retry(page).click();
+  await expect(page.locator('#main dl').first()).toContainText('queued');
+});
+
+test('a dead run that crashed while it unwound can be retried', async ({ page }) => {
+  const id = await unwound('crashed', 'dead', true);
+  const { epoch } = JSON.parse(await call('/v1/runs/' + id));
+  // a real crash takes a lease of 30 s to show
+  await page.route(`**/${id}/events?view=summary&after=0`, async (route) => {
+    const body = await (await route.fetch()).json();
+    body.events.push({ ...body.events.at(-1), id: body.events.at(-1).id + 1, type: 'run_crashed', epoch, seq: null });
+    await route.fulfill({ json: body });
+  });
+  await logIn(page);
+  await go(page, '#/run/' + id);
+  await expect(retry(page)).toBeVisible();
+});
+
+test('a 640x360 window scrolls the page and reaches every action', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 360 });
+  await logIn(page);
+  await visit(page, async (hash) => {
+    const unreachable = await page.evaluate(() => [...document.querySelectorAll('#main :is(a, button, input, select, summary)')]
+      .filter((el) => {
+        if (!el.checkVisibility() || el.closest('.vh, thead')) return false;
+        el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = el.getBoundingClientRect();
+        return r.width > 1 && (r.top < -1 || r.bottom > innerHeight + 1 || r.left < -1 || r.right > innerWidth + 1);
+      }).map((el) => el.outerHTML.slice(0, 80)));
+    expect(unreachable, hash).toEqual([]);
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflowY), hash).not.toBe('hidden');
+  });
+});
+
+test('a dialog closes on Escape, sends once, and keeps its runs over a refresh', async ({ page }) => {
+  for (let i = 0; i < 2; i++) await call('/v1/runs', 'POST', { workflow: 'asked' });
+  const sent = [];
+  page.on('request', (r) => { if (r.url().endsWith('/cancel')) sent.push(r.url()); });
+  await logIn(page);
+  await go(page, '#/runs?workflow=asked');
+  await expect(rows(page)).toHaveCount(2);
+  const chosen = (await json('/v1/runs?workflow=asked')).runs[1].id;
+  await page.getByLabel('Select run ' + chosen).check();
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  const dialog = page.getByRole('dialog');
+  await cancel.click();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(cancel).toBeFocused();
+  expect(sent).toEqual([]);
+
+  await cancel.click();
+  await call('/v1/runs', 'POST', { workflow: 'asked' });
+  await expect(rows(page)).toHaveCount(3);
+  await dialog.getByRole('button', { name: 'Cancel runs' }).evaluate((b) => { b.click(); b.click(); });
+  await expect(page.locator('#main')).toContainText('Cancel finished: 1 done');
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain(chosen);
+});
+
+test('a refresh keeps the scroll, focus and selection of a panel', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await logIn(page);
+  await go(page, '#/runs');
+  await expect(rows(page)).toHaveCount(50);
+  const box = rows(page).nth(20).getByRole('checkbox');
+  const name = await box.getAttribute('aria-label');
+  await box.check();
+  const panel = page.getByRole('region', { name: 'Runs', exact: true });
+  const at = await panel.evaluate((el) => el.scrollTop);
+  expect(at).toBeGreaterThan(0);
+  await call('/v1/runs', 'POST', { workflow: 'newest' });
+  await expect(rows(page).filter({ hasText: 'newest' })).toHaveCount(1);
+  // a browser may move the scroll so that the rows in sight stay where they are
+  expect(await panel.evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(at);
+  await expect(page.getByLabel(name)).toBeInViewport();
+  await expect(page.getByLabel(name)).toBeFocused();
+  await expect(page.getByLabel(name)).toBeChecked();
+});
+
+test('needs action is not rebuilt for a passing second', async ({ page }) => {
+  await logIn(page);
+  const need = page.locator('.need');
+  const age = need.locator('.stub [data-live]').first();
+  const before = await age.textContent();
+  await need.evaluate((el) => { el.dataset.mark = 'kept'; });
+  await expect.poll(async () => {
+    await call('/v1/runs', 'POST', { workflow: 'tick' });
+    return age.textContent();
+  }, { timeout: 90000, intervals: [2000] }).not.toBe(before);
+  await expect(need).toHaveAttribute('data-mark', 'kept');
+});
+
+test('a paused queue is marked, and resumed', async ({ page }) => {
+  await call('/v1/queues/other', 'PUT', { paused: true });
+  await logIn(page);
+  const pass = page.locator('.pass', { has: page.getByRole('link', { name: 'other', exact: true }) });
+  await expect(pass.locator('h2')).toContainText('paused');
+  await expect(pass.locator('h2 svg[data-icon=idle]')).toHaveCount(1);
+  await go(page, '#/queues');
+  const form = page.getByRole('form', { name: 'Limits of queue other' });
+  await expect(form.getByLabel('Paused')).toBeChecked();
+  await form.getByLabel('Paused').uncheck();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(async () => (await json('/v1/queues')).queues.find((q) => q.name === 'other').paused).toBe(false);
 });
