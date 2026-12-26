@@ -4,6 +4,7 @@
 
 import { api, runPath } from './api.js';
 import { badge, h, payload, pretty, runHash, runLink, sync, when } from './dom.js';
+import { enter, moves, unfold } from './motion.js';
 import { build, length, pick, scale } from './timeline.js';
 
 const PAGE = 500; // rows
@@ -34,7 +35,7 @@ function tear(at, to, height) {
   const teeth = Math.ceil((height - 12) / 12);
   const points = Array.from({ length: teeth + 1 }, (_, i) => `L${to * (i % 2 ? 10 : 3)} ${Math.min(height - 12, i * 12)}`);
   return svg('svg', { x: percent(at), y: 12, width: 1, height: height - 12, class: 'tear' },
-    svg('path', { d: `M0 0 ${points.join(' ')} L0 ${height - 12}` }));
+    svg('path', { d: `M0 0 ${points.join(' ')} L0 ${height - 12}`, pathLength: 1 }));
 }
 
 // an attempt that a retry delay follows, or that ended its step badly, failed
@@ -62,7 +63,10 @@ function chart(t, rows, select) {
       svg('line', { x1: percent(to), x2: percent(to), y1: 12, y2: height, class: claim.approximate ? 'edge approximate' : 'edge' }),
       claim.crashed && tear(to, -1, height),
       t.claims[i - 1]?.crashed && tear(from, 1, height),
-      text(claim.crashed && !narrow ? `${claim.worker} (crashed)` : claim.worker, { x: percent(from), dx, y: 26 }),
+      text(claim.crashed && !narrow ? `${claim.worker} (crashed)` : claim.worker, {
+        x: percent(from), dx, y: 26, class: 'worker', 'data-from': from,
+        'data-to': i + 1 < t.claims.length ? x(t.claims[i + 1].from) : 1,
+      }),
       claim.crashed && narrow && text('crashed', { x: percent(from), dx, y: 40 })));
   }
   for (const fold of folds) {
@@ -92,7 +96,24 @@ function chart(t, rows, select) {
         : svg('g', { class: 'pick', onclick: pickRow }, bar));
     });
   });
-  return h('div', { class: 'chart', 'aria-hidden': 'true' }, svg('svg', { width: '100%', height }, names, plot));
+  const el = h('div', { class: 'chart', 'aria-hidden': 'true' }, svg('svg', { width: '100%', height }, names, plot));
+  new ResizeObserver(() => fit(plot)).observe(el);
+  return el;
+}
+
+// fit cuts a worker name that is longer than the room up to the next claim. The
+// list below and the title of the band have it whole.
+function fit(plot) {
+  const width = plot.getBoundingClientRect().width;
+  if (!width) return;
+  for (const el of plot.querySelectorAll('text.worker')) {
+    el.ripwinkleName ??= el.textContent;
+    el.textContent = el.ripwinkleName;
+    const room = (el.dataset.to - el.dataset.from) * width - el.getAttribute('dx') - 4;
+    for (let n = el.ripwinkleName.length - 1; n > 0 && el.getComputedTextLength() > room; n--) {
+      el.textContent = el.ripwinkleName.slice(0, n) + '\u2026';
+    }
+  }
 }
 
 // legend names the colours of the chart. It stays in sight while the chart scrolls.
@@ -177,6 +198,7 @@ function stepRow(runID, row, forkFrom, select) {
 export function timelineView(runID, chartBox, box, forkFrom) {
   let limit = PAGE;
   let state = null;
+  let entered = false;
   const picture = h('div', {});
   const list = h('div', {});
   const more = h('p', {});
@@ -186,10 +208,13 @@ export function timelineView(runID, chartBox, box, forkFrom) {
   function select(id) {
     const target = list.querySelector(`details[data-key="row ${id}"]`);
     if (!target) return;
-    for (let el = target; el; el = el.parentElement.closest('details')) el.open = true;
+    for (let el = target; el; el = el.parentElement.closest('details')) {
+      if (!el.open) unfold(el);
+      el.open = true;
+    }
     const summary = target.querySelector('summary');
     summary.focus({ preventScroll: true });
-    summary.scrollIntoView({ block: 'nearest' });
+    summary.scrollIntoView({ block: 'nearest', behavior: moves() ? 'smooth' : 'auto' });
   }
 
   function paint() {
@@ -197,6 +222,11 @@ export function timelineView(runID, chartBox, box, forkFrom) {
     const rows = pick(t.rows, limit);
     sync(picture, [rows.some((r) => r.segments.length) &&
       ['chart', `${count} ${rows.length} ${run.status}`, () => chart(t, rows, select)]]);
+    const drawn = !entered && picture.querySelector('.chart');
+    if (drawn) {
+      entered = true;
+      enter(drawn);
+    }
     let unwinding = false;
     sync(list, rows.flatMap((row) => {
       const heading = row.events[0].type === 'unwind_started' && !unwinding;

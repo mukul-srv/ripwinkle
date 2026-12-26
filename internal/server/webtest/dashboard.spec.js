@@ -5,7 +5,11 @@ const recorded = require('./testdata/histories.json');
 const heading = (page, name) => page.getByRole('heading', { level: 1, name });
 const rows = (page) => page.locator('tbody tr');
 const runID = async (workflow) => (await json(`/v1/runs?workflow=${workflow}`)).runs[0].id;
-const go = (page, hash) => page.evaluate((h) => { location.hash = h; }, hash);
+// waits for the page to be drawn: a page change takes a frame or more
+const go = async (page, hash) => {
+  await page.evaluate((h) => { location.hash = h; }, hash);
+  await expect(page.locator('#main')).toHaveAttribute('data-at', hash);
+};
 const PAGES = [['#/', 'Overview'], ['#/runs', 'Runs'], ['#/schedules', 'Schedules'], ['#/queues', 'Queues'], ['#/workers', 'Workers']];
 
 // seedTimeline makes a run with a failed attempt, a retry delay, a compensated
@@ -41,6 +45,10 @@ async function visit(page, check) {
     await expect(heading(page, name)).toBeVisible();
     await expect(page.locator('#main .loading')).toHaveCount(0);
     for (const summary of await page.locator('#main summary:visible').all()) await summary.click();
+    // what was unfolded has faded in
+    await page.evaluate(() => Promise.all(document.getAnimations()
+      .filter((a) => a.timeline === document.timeline && a.effect.getComputedTiming().iterations !== Infinity)
+      .map((a) => a.finished.catch(() => {}))));
     await check(hash);
   }
 }
@@ -266,7 +274,8 @@ for (const scheme of ['light', 'dark']) {
     // WebKit draws a dark native button, but reports the light grey of the old
     // one as its background (seen in a screenshot)
     const wrong = (n) => browserName === 'webkit' && scheme === 'dark' && n.html.startsWith('<button') && n.any[0]?.data?.bgColor === '#c0c0c0';
-    await page.emulateMedia({ colorScheme: scheme });
+    // the theme is the person's choice, not the system's
+    await page.addInitScript((theme) => localStorage.setItem('theme', theme), scheme);
     const scan = async (where) => {
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(violations.flatMap((v) => v.nodes.filter((n) => !wrong(n)).map((n) => `${v.id} ${n.target}: ${n.any[0]?.message}`)), where).toEqual([]);
@@ -675,4 +684,129 @@ test('a fork that the server refuses says why, in sight', async ({ page }) => {
   await page.getByRole('button', { name: 'Fork run' }).click();
   await expect(page.getByRole('alert')).toContainText(message);
   await expect(page.getByRole('alert')).toBeInViewport();
+});
+
+const theme = (page) => page.getByRole('button', { name: 'Light theme' });
+const ground = (page) => page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+const DARK = 'rgb(16, 18, 15)';
+const LIGHT = 'rgb(233, 229, 218)';
+
+test('dark is the default, and the choice of light is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await expect(heading(page, 'Log in')).toBeVisible();
+  expect(await ground(page)).toBe(DARK);
+  await expect(theme(page)).toHaveAttribute('aria-pressed', 'false');
+  const box = await theme(page).boundingBox();
+  expect([box.width, box.height]).toEqual([44, 44]);
+
+  await theme(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(theme(page)).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => ground(page)).toBe(LIGHT);
+  // applied by the script in the head, with no help from the app
+  await page.route('**/app.js', (route) => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  await page.reload();
+  expect(await ground(page)).toBe(LIGHT);
+  await page.unroute('**/app.js');
+  await page.reload();
+  await logIn(page);
+  await expect(theme(page)).toHaveAttribute('aria-pressed', 'true');
+  await theme(page).click();
+  await expect.poll(() => ground(page)).toBe(DARK);
+  await page.reload();
+  expect(await ground(page)).toBe(DARK);
+});
+
+test('the theme can be changed without storage', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
+  });
+  await page.goto('/');
+  await theme(page).click();
+  await expect.poll(() => ground(page)).toBe(LIGHT);
+});
+
+// spy notes what is animated from a script.
+const spy = (page) => page.addInitScript(() => {
+  window.moved = [];
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (...args) {
+    window.moved.push(`${this.tagName} ${this.getAttribute('class') || ''}`);
+    return animate.apply(this, args);
+  };
+});
+const moved = (page) => page.evaluate(() => window.moved.splice(0));
+
+test('reduced motion shows everything at once', async ({ page }) => {
+  await seedTimeline();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await spy(page);
+  await logIn(page);
+  await go(page, '#/run/' + await runID('timeline'));
+  await expect(page.locator('#main .chart rect.bar.undo')).toHaveCount(1);
+  await page.locator('#main summary', { hasText: '1. charge' }).click();
+  expect(await moved(page)).toEqual([]);
+  expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+});
+
+test('a refresh replays no entrance and moves no focus', async ({ page }) => {
+  await call('/v1/runs', 'POST', { workflow: 'growing' });
+  const { run, epoch } = await claim('growing');
+  const step = (seq) => call(`/v1/worker/runs/${run.id}/events`, 'POST',
+    { epoch, events: [{ seq, type: 'step_completed', name: 'step', fp: 'step' + seq, data: { attempt: 1, result: null } }] }, TOKENS.worker);
+  await step(0);
+  await spy(page);
+  await logIn(page);
+  await go(page, '#/run/' + run.id);
+  await expect(page.locator('#main .chart')).toBeVisible();
+  expect((await moved(page)).some((m) => m.startsWith('rect'))).toBe(true);
+
+  const first = page.locator('#main summary', { hasText: '0. step' });
+  await first.click();
+  await first.focus();
+  await moved(page);
+  await step(1);
+  await expect(page.locator('#main summary', { hasText: '1. step' })).toBeVisible();
+  const after = await moved(page);
+  expect(after.filter((m) => m.startsWith('rect') || m.startsWith('path'))).toEqual([]);
+  expect(after.filter((m) => m.startsWith('DIV card'))).toHaveLength(1); // only the new row
+  await expect(first).toBeFocused();
+});
+
+test('no page scrolls while pages and themes change', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await logIn(page);
+  await page.evaluate(() => {
+    window.most = 0;
+    const measure = () => {
+      window.most = Math.max(window.most, document.documentElement.scrollHeight - innerHeight,
+        document.documentElement.scrollWidth - innerWidth);
+      requestAnimationFrame(measure);
+    };
+    measure();
+  });
+  for (const [hash, name] of [...PAGES].reverse()) {
+    await go(page, hash);
+    await expect(heading(page, name)).toBeVisible();
+    await expect(page.locator('#main .loading')).toHaveCount(0);
+  }
+  await theme(page).click();
+  await expect(theme(page)).toHaveAttribute('aria-pressed', 'true');
+  await theme(page).click();
+  expect(await page.evaluate(() => window.most)).toBe(0);
+});
+
+test('a long worker name stays inside the chart on a phone', async ({ page }) => {
+  await call('/v1/runs', 'POST', { workflow: 'long-name' });
+  const { run, epoch } = await claim('long-name', 'worker-' + 'w'.repeat(80));
+  await call(`/v1/worker/runs/${run.id}/finish`, 'POST', { epoch, status: 'succeeded' }, TOKENS.worker);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await logIn(page);
+  await go(page, '#/run/' + run.id);
+  const name = page.locator('#main .chart text.worker');
+  await expect(name).toContainText('\u2026');
+  const [right, edge] = await name.evaluate((el) => [el.getBoundingClientRect().right,
+    el.closest('.plot').getBoundingClientRect().right]);
+  expect(right).toBeLessThanOrEqual(edge);
 });

@@ -2,6 +2,7 @@
 // changed cells are drawn again, so a refresh does not move focus or selection.
 
 import { h, sync } from './dom.js';
+import { tick } from './motion.js';
 
 // columns are [label, cell(row)]. selected, a Map from ID to row, adds a
 // checkbox to each row; onSelect is called when it changes.
@@ -34,6 +35,7 @@ export function table(columns, { selected, onSelect } = {}) {
         const content = [cell(row)].flat().filter(Boolean);
         const signature = JSON.stringify(content.map((c) => (c instanceof Element ? [c.tagName, c.className, c.getAttribute('href'), c.textContent] : c)));
         if (td.ripwinkleSignature === signature) return;
+        if (td.ripwinkleSignature !== undefined) tick(td);
         td.ripwinkleSignature = signature;
         const focused = td.contains(document.activeElement);
         td.replaceChildren(...content);

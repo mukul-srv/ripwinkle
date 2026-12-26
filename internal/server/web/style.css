@@ -14,6 +14,8 @@
   --bg: #e9e5da; --surface: #fbf9f3; --raised: #fff; --line: #77746a; --text: #141512; --text-2: #4b4c45;
   --bad: #ff8a5e; --ok: #b8ee3a; --active: #8ccbff; --waiting: #ffa9dc; --idle: #bdb8aa;
 }
+/* the notch of a pass, registered so that it can move */
+@property --n { syntax: "<length-percentage>"; inherits: false; initial-value: 50%; }
 
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -39,7 +41,6 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; mar
 header strong { font-stretch: 125%; font-weight: 900; font-size: 1.45rem; letter-spacing: -.04em; margin-right: 14px; }
 nav { display: flex; flex-wrap: wrap; gap: 4px; }
 nav a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 22px; text-decoration: none; font-weight: 600; white-space: nowrap; }
-nav a:hover { background: var(--surface); }
 nav a[aria-current] { background: var(--text); color: var(--bg); }
 #need { background: var(--bad); color: var(--ink); border-radius: 12px; padding: 0 8px; font-size: .875rem; }
 #need:empty { display: none; }
@@ -51,9 +52,9 @@ nav a[aria-current] { background: var(--text); color: var(--bg); }
 /* controls */
 button, input, select, textarea { font-family: inherit; font-size: 1rem; color: inherit; max-width: 100%; }
 button, .button { min-height: 44px; padding: 0 20px; border-radius: 22px; border: 2px solid var(--text); background: none; color: var(--text); font-weight: 700; cursor: pointer; }
-button:hover:enabled, button.main { background: var(--text); color: var(--bg); }
-button.main:hover:enabled { background: var(--surface); color: var(--text); }
-button:disabled { cursor: default; border-style: dashed; }
+button.main { background: var(--text); color: var(--bg); }
+button:disabled { cursor: default; border-style: dashed; border-color: var(--line); color: var(--text-2); }
+button.main:disabled { color: var(--bg); background: var(--text-2); }
 input, select, textarea { min-width: 0; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--raised); }
 textarea { min-height: 3.5rem; }
 input[type=checkbox] { appearance: none; flex: none; width: 22px; min-height: 22px; height: 22px; padding: 0; border: 2px solid var(--text); border-radius: 6px; background: transparent center / 16px no-repeat; }
@@ -272,6 +273,8 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   .panel { overflow: auto; min-height: 0; }
   .panel:not(.facts) { padding: 0; }
   .panel:focus-visible { outline-offset: -3px; }
+  .panel.tablebox { scroll-padding-top: 46px; }
+  .panel.steps { scroll-padding-top: 44px; }
   .overview { grid-template-columns: minmax(270px, 1fr) minmax(0, .8fr) minmax(0, 1.6fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "need health health" "need people ended"; }
   .overview > [data-sync=action] { grid-area: need; }
   .overview > [data-sync=health] { grid-area: health; }
@@ -289,10 +292,116 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   .split .facts { flex: 1 1 0; min-height: 5rem; }
   .split > .steps { display: flex; gap: 12px; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
-
 /* theme button */
 #theme { flex: none; width: 44px; padding: 0; display: inline-grid; place-items: center; }
 #theme svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #theme .sun, :root[data-theme=light] #theme .moon { display: none; }
 :root[data-theme=light] #theme .sun { display: block; }
+
+/* rhythm: secondary text is quieter by size and weight, not by colour */
+.muted { font-weight: 450; }
+.need .panel { gap: 10px; }
+.need .panel > p, .need .panel li:not(:has(.stub)) { font-size: .9375rem; }
+
+/* feedback: every control answers hover, press, focus and selection */
+button, .button, nav a, summary, .stub, a { transition: background-color var(--fast), color var(--fast), border-color var(--fast), translate var(--fast) var(--ease), scale var(--fast) var(--ease), text-underline-offset var(--fast); }
+input, select, textarea { transition: border-color var(--fast); }
+input:not([type=checkbox]):focus, select:focus, textarea:focus { border-color: var(--text); }
+:focus-visible { animation: focus var(--mid) var(--ease); }
+@keyframes focus { from { outline-offset: 6px; } }
+button:active:enabled, .button:active, nav a:active, .stub:active { scale: .96; }
+summary:active { translate: 0 1px; }
+summary { border-radius: 12px; }
+.tk.pass, .grid > .tk, .grid > form.tk, ul.grid > li { transition: translate var(--mid) var(--ease), --n var(--mid) var(--ease), scale var(--fast); }
+.tk.pass:active, ul.grid > li:active { scale: .985; }
+td { transition: background-color var(--fast); }
+tr:has(input:checked) td { background: color-mix(in srgb, var(--text) 14%, var(--surface)); }
+.steps .card { transition: box-shadow var(--mid); }
+.steps .card:has(> ol > li > details[open]) { box-shadow: inset 0 0 0 2px var(--line); }
+input[type=checkbox]:checked { animation: draw var(--mid) var(--ease); }
+@keyframes draw {
+  from { clip-path: inset(0 100% 0 0); scale: 1.15; }
+  to { clip-path: inset(0); scale: 1; }
+}
+.pick rect { transition: stroke-width var(--fast); }
+@media (hover: hover) {
+  button:hover:enabled { background: var(--text); color: var(--bg); }
+  button.main:hover:enabled { background: var(--surface); color: var(--text); }
+  nav a:not([aria-current]):hover { background: var(--surface); }
+  a:hover { text-underline-offset: 4px; }
+  .stub:hover { translate: 0 -2px; }
+  summary:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+  .grid > .tk:hover, ul.grid > li:hover { translate: 0 -2px; --n: 62px; }
+  .tk.pass:hover { translate: 0 -2px; --n: 56px; }
+  tbody tr:hover td { background: color-mix(in srgb, var(--text) 8%, var(--surface)); }
+  .pick:hover rect.bar { stroke-width: 3; }
+  .pick:hover text { text-decoration: underline; }
+  input:not([type=checkbox]):hover:enabled, select:hover, textarea:hover { border-color: var(--text-2); }
+}
+
+/* a request: pending, then done or failed, told by shape */
+button.pending, button.done, button.failed { position: relative; }
+button.pending::after, button.done::after, button.failed::after { content: ""; position: absolute; right: 5px; top: calc(50% - 6px); width: 12px; height: 12px; }
+button.pending::after { border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn .7s linear infinite; }
+button.done::after { width: 6px; height: 11px; right: 8px; border: solid currentColor; border-width: 0 3px 3px 0; rotate: 45deg; }
+button.failed::after { background: currentColor; clip-path: polygon(15% 0, 50% 35%, 85% 0, 100% 15%, 65% 50%, 100% 85%, 85% 100%, 50% 65%, 15% 100%, 0 85%, 35% 50%, 0 15%); }
+button.failed { animation: shake .3s; }
+@keyframes turn { to { rotate: 1turn; } }
+@keyframes shake { 25% { translate: -5px 0; } 75% { translate: 5px 0; } }
+
+/* menu pill, toast, folds, dialogs, leaving shapes */
+#nav { position: relative; isolation: isolate; }
+.pill { position: absolute; left: 0; top: 0; z-index: -1; border-radius: 22px; background: var(--text); pointer-events: none; }
+#message:not(:empty) { animation: drop var(--mid) var(--ease); }
+@keyframes drop { from { opacity: 0; translate: 0 -10px; } }
+dialog, dialog::backdrop { opacity: 0; transition: opacity var(--mid), translate var(--mid) var(--ease), display var(--mid) allow-discrete, overlay var(--mid) allow-discrete; }
+dialog { translate: 0 14px; }
+dialog[open] { opacity: 1; translate: 0 0; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  dialog[open], dialog[open]::backdrop { opacity: 0; }
+  dialog[open] { translate: 0 14px; }
+}
+dialog:not([open]) { pointer-events: none; }
+.ghost { position: fixed; z-index: 3; pointer-events: none; }
+
+/* page changes and the theme wipe */
+header { view-transition-name: bar; }
+.morph { view-transition-name: run; }
+::view-transition { pointer-events: none; }
+::view-transition-old(root) { animation: var(--fast) both leave; }
+::view-transition-new(root) { animation: var(--mid) var(--ease) both come; }
+::view-transition-old(bar) { display: none; }
+::view-transition-new(bar) { animation: none; }
+::view-transition-group(run) { animation-duration: 260ms; animation-timing-function: var(--ease); }
+@keyframes leave { to { opacity: 0; } }
+@keyframes come { from { opacity: 0; translate: 0 10px; } }
+html.theming header, html.theming .morph { view-transition-name: none; }
+html.theming::view-transition-old(root) { animation: none; }
+html.theming::view-transition-new(root) { animation: var(--long) var(--ease) both wipe; mix-blend-mode: normal; }
+@keyframes wipe { from { clip-path: circle(0 at 100% 0); } to { clip-path: circle(150% at 100% 0); } }
+
+/* scrolled panels: a sticky heading with an edge, and a faded top elsewhere */
+.steps > h2 { position: sticky; top: 0; z-index: 1; background: var(--bg); margin: 0; padding: 2px 0 8px; }
+th { transition: box-shadow var(--mid); }
+.panel[data-scrolled] th, .panel[data-scrolled] > h2 { box-shadow: 0 8px 10px -8px #000a; }
+.panel[data-scrolled]:not(:focus-visible, .tablebox, .steps) { mask-image: linear-gradient(#0000, #000 32px); }
+.panel[data-scrolled][data-more]:not(:focus-visible, .tablebox, .steps) { mask-image: linear-gradient(#0000, #000 32px, #000 calc(100% - 48px), #0000); }
+
+/* what scrolls into sight rises into place; it is never see-through */
+@supports (animation-timeline: view()) {
+  .pass, .grid > .tk, .steps .card { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+  @keyframes rise { from { transform: translateY(14px); } }
+}
+
+@media (max-width: 600px) {
+  header { gap: 8px; }
+  header strong { margin-right: 0; }
+  header nav { order: 1; width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  dialog::backdrop { transition: none !important; }
+  button:active, a:active, .stub:hover, .tk:hover, .tk:active, li:hover { translate: none !important; scale: none !important; }
+}

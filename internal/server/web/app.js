@@ -2,6 +2,7 @@
 
 import { api, canWrite, headers, session } from './api.js';
 import { $, app, ask, closeDialogs, h, main, route, say } from './dom.js';
+import { animate, moves, tick, unfold } from './motion.js';
 import { needing, overviewPage } from './overview.js';
 import { queuesPage } from './queues.js';
 import { runPage } from './run.js';
@@ -23,9 +24,22 @@ function failed(err) {
   say(err.message);
 }
 
+// slide carries the pill of the menu from one link to the next.
+function slide(from, to) {
+  if (!from || !to || from === to || !moves()) return;
+  const pill = h('i', { class: 'pill', 'aria-hidden': 'true' });
+  const place = (a) => ({ translate: `${a.offsetLeft}px ${a.offsetTop}px`, width: `${a.offsetWidth}px`, height: `${a.offsetHeight}px` });
+  $('nav').append(pill);
+  Object.assign(pill.style, place(to));
+  const move = animate(pill, [place(from), place(to)]);
+  move.onfinish = move.oncancel = () => pill.remove();
+  const clear = 'transparent';
+  animate(to, [{ backgroundColor: clear, color: getComputedStyle(from).color }, { backgroundColor: clear, color: getComputedStyle(to).color }]);
+}
+
 // show draws the page the address names.
 async function show() {
-  route.n++;
+  const n = ++route.n;
   route.job = false;
   current = location.hash;
   say('');
@@ -40,16 +54,31 @@ async function show() {
   } catch {
     // shown as typed
   }
-  if (page === 'run' && runID) view = runPage(runID);
-  else if (Object.hasOwn(PAGES, page)) view = PAGES[page]();
-  else if (['runs', 'run', 'dead'].includes(page)) view = runsPage(params, page === 'dead' && 'action');
-  else view = overviewPage();
-  const section = Object.hasOwn(PAGES, page) ? '#/' + page : ['runs', 'run', 'dead'].includes(page) ? '#/runs' : '#/';
-  for (const a of $('nav').querySelectorAll('a')) {
-    if (a.hash === section) a.setAttribute('aria-current', 'page');
-    else a.removeAttribute('aria-current');
+  const draw = () => {
+    if (n !== route.n) return; // another page was asked for meanwhile
+    if (page === 'run' && runID) view = runPage(runID);
+    else if (Object.hasOwn(PAGES, page)) view = PAGES[page]();
+    else if (['runs', 'run', 'dead'].includes(page)) view = runsPage(params, page === 'dead' && 'action');
+    else view = overviewPage();
+    const section = Object.hasOwn(PAGES, page) ? '#/' + page : ['runs', 'run', 'dead'].includes(page) ? '#/runs' : '#/';
+    const from = $('nav').querySelector('[aria-current]');
+    for (const a of $('nav').querySelectorAll('a')) {
+      if (a.hash === section) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
+    }
+    slide(from, $('nav').querySelector('[aria-current]'));
+    main.dataset.at = current;
+    main.querySelector('h1').focus();
+  };
+  if (document.startViewTransition && moves()) {
+    view = null; // the page being left is not refreshed meanwhile
+    const transition = document.startViewTransition(draw);
+    transition.ready.catch(() => {}); // skipped: the page is drawn all the same
+    await transition.updateCallbackDone;
+  } else {
+    draw();
   }
-  main.querySelector('h1').focus();
+  if (n !== route.n) return;
   last = Date.now();
   await refresh();
 }
@@ -59,6 +88,7 @@ let tallied = 0;
 function count(overview) {
   tallied = Date.now();
   const n = needing(overview).all;
+  if (n && $('need').textContent && $('need').textContent !== String(n)) tick($('need'));
   $('need').textContent = n || '';
   $('need-words').textContent = n ? `${n} need action` : '';
 }
@@ -185,6 +215,20 @@ Object.assign(app, { failed, login, show, refresh, count });
 
 // mayLeave asks before a running bulk action is stopped by leaving the page.
 const mayLeave = () => ask('A bulk action is still running. Leave and stop it?', 'Leave');
+
+main.addEventListener('click', (e) => {
+  const summary = e.target.closest('summary');
+  if (summary && !summary.parentElement.open) unfold(summary.parentElement);
+});
+// a run that is opened carries its row or card, and its colour, into the run page
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href^="#/run/"]');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  for (const el of document.querySelectorAll('.morph')) el.classList.remove('morph');
+  const source = link.closest('.stub, tr') || link;
+  source.classList.add('morph');
+  route.tone = source.querySelector('.badge')?.classList[1] || '';
+}, true);
 
 window.addEventListener('hashchange', async () => {
   if (!stream) return;

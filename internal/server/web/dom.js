@@ -1,6 +1,8 @@
 // Run data is untrusted: it only ever becomes text nodes and attribute values
 // set through the DOM, never markup.
 
+import { arrive, changed, ghost, MID } from './motion.js';
+
 const MAX_SHOWN = 20000; // characters of one payload
 
 export const $ = (id) => document.getElementById(id);
@@ -10,7 +12,7 @@ export const main = $('main');
 export const app = { failed: null, login: null, show: null, refresh: null, count: null };
 
 // The page on screen. job is set while a bulk action runs.
-export const route = { n: 0, job: false };
+export const route = { n: 0, job: false, tone: null }; // tone: set by the link to a run
 
 // alive returns a check that the page shown now is still shown, so that a late
 // answer cannot draw over a newer one.
@@ -77,6 +79,8 @@ export const runLink = (id) => h('a', { href: runHash(id), 'data-key': 'run ' + 
 export const loading = () => h('p', { class: 'loading' }, 'Loading...');
 export const heading = (text, attrs = {}) => h('h1', { tabindex: '-1', ...attrs }, text);
 
+const synced = new WeakSet(); // boxes drawn before: only later changes move
+
 // sync makes the children of box match items, each [key, signature, make]. A
 // child whose signature is unchanged stays as it is, so that a refresh does not
 // move focus, text selection or scroll.
@@ -86,15 +90,26 @@ export function sync(box, items) {
   const key = focused?.closest('[data-key]')?.dataset.key;
   const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.key));
   const scrolled = [...box.querySelectorAll('[data-scroll]')].map((el) => [el.dataset.scroll, el.scrollTop]);
+  const seen = synced.has(box);
+  synced.add(box);
+  const effects = [];
   const next = items.filter(Boolean).map(([name, signature, make]) => {
     let el = old.get(name);
     if (el && el.ripwinkleSignature === signature) return el;
+    const was = el;
     el = make();
+    if (was) effects.push(changed(was, el));
+    else if (seen) effects.push(() => arrive(el));
     el.dataset.sync = name;
     el.ripwinkleSignature = signature;
     return el;
   });
-  for (const child of [...box.children]) if (!next.includes(child)) child.remove();
+  const names = new Set(next.map((el) => el.dataset.sync));
+  for (const child of [...box.children]) {
+    if (next.includes(child)) continue;
+    if (!names.has(child.dataset.sync)) ghost(child);
+    child.remove();
+  }
   let at = box.firstElementChild;
   for (const el of next) {
     if (el === at) at = at.nextElementSibling;
@@ -103,7 +118,7 @@ export function sync(box, items) {
   for (const d of box.querySelectorAll('details')) if (open.has(d.dataset.key)) d.open = true;
   for (const [name, top] of scrolled) {
     const el = box.querySelector(`[data-scroll="${CSS.escape(name)}"]`);
-    if (el) el.scrollTop = top;
+    el?.scrollTo({ top, behavior: 'instant' });
   }
   if (focused && document.activeElement !== focused) {
     let target = focused;
@@ -113,6 +128,7 @@ export function sync(box, items) {
     }
     target?.focus({ preventScroll: true });
   }
+  for (const effect of effects) effect();
 }
 
 // panel is a part that scrolls on its own, reachable with the keyboard.
@@ -134,6 +150,7 @@ function measure() {
     if (scrolls) el.setAttribute('tabindex', '0');
     else if (document.activeElement !== el) el.removeAttribute('tabindex');
     el.toggleAttribute('data-more', scrolls && el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+    el.toggleAttribute('data-scrolled', scrolls && el.scrollTop > 2);
   }
 }
 new MutationObserver(later).observe(main, { childList: true, subtree: true, attributeFilter: ['open', 'hidden'] });
@@ -145,7 +162,14 @@ export function ask(message, yes, field) {
   return new Promise((done) => {
     let answer = false;
     const back = h('button', { type: 'button', onclick: () => dialog.close() }, 'Go back');
-    const dialog = h('dialog', { 'aria-labelledby': 'ask', onclose: () => { dialog.remove(); done(answer); } },
+    for (const gone of document.querySelectorAll('dialog:not([open])')) gone.remove();
+    const dialog = h('dialog', {
+      'aria-labelledby': 'ask',
+      onclose: () => {
+        setTimeout(() => dialog.remove(), MID); // it fades out first
+        done(answer);
+      },
+    },
       h('form', {
         onsubmit: (e) => {
           e.preventDefault();
@@ -207,22 +231,33 @@ export const startCommand = () => `curl -X POST ${location.origin}/v1/runs -H "R
   `-H "Content-Type: application/json"${sessionStorage.getItem('token') ? ' -H "Authorization: Bearer $TOKEN"' : ''} ` +
   `-d '{"workflow":"NAME","input":null}'`;
 
+// mark shows for a moment how a request ended.
+function mark(button, how) {
+  button?.classList.add(how);
+  setTimeout(() => button?.classList.remove(how), 1200);
+}
+
 // act runs a button's request, then draws the page again.
 export async function act(button, request) {
   const here = alive();
   const key = button.dataset.key;
   button.disabled = true;
+  button.classList.remove('done', 'failed');
+  button.classList.add('pending');
   say('');
   try {
     await request();
     if (!here()) return;
     await app.refresh(true);
+    mark(button.isConnected ? button : key && main.querySelector(`[data-key="${CSS.escape(key)}"]`), 'done');
   } catch (err) {
     if (here()) {
+      mark(button, 'failed');
       app.failed(err);
       $('message').scrollIntoView({ block: 'nearest' }); // the button may be far below it
     }
   } finally {
+    button.classList.remove('pending');
     button.disabled = false;
     // disabling a button drops its focus: give it back, or to its new copy
     if (here() && document.activeElement === document.body) {

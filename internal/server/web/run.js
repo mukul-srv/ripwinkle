@@ -2,7 +2,7 @@
 
 import { api, canWrite, newKey, rounded, runPath } from './api.js';
 import {
-  act, alive, ask, badge, h, heading, icon, jsonText, loading, main, panel, payload, runHash, runLink, say, serial, sync, when,
+  act, alive, ask, badge, h, heading, icon, jsonText, loading, main, panel, payload, route, runHash, runLink, say, serial, sync, when,
 } from './dom.js';
 import { legend, timelineView } from './timeline-view.js';
 
@@ -91,7 +91,9 @@ export function runPage(id) {
   const why = h('p', { class: 'why' });
   const noRetry = h('p', { hidden: true }, 'No retry: this run started to undo its steps. Fork it instead.');
   const acts = h('div', { class: 'acts', hidden: true }, actions, noRetry);
-  const head = h('section', { class: 'tk head filled' }, h('div', {}, title, why), acts);
+  const carried = route.tone === null ? '' : ` morph ${route.tone}`;
+  route.tone = null;
+  const head = h('section', { class: 'tk head filled' + carried }, h('div', {}, title, why), acts);
   let rows = [];
   const data = h('div', {});
   const waits = block('Open waits');
