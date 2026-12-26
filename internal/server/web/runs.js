@@ -149,7 +149,7 @@ export function runsPage(params, forced) {
   const detail = (r) => errorText(r.error_preview) || (r.waiting_for && `waits for ${r.waiting_for.join(', ')}`);
   // the whole ID and the times are on the page of the run
   const short = (r) => h('a', {
-    class: 'id', href: runHash(r.id), 'data-key': 'run ' + r.id, 'aria-label': r.id, title: r.id,
+    class: 'id', href: runHash(r.id), 'data-key': 'run ' + r.id, 'aria-label': `${r.id.slice(-8)}, full ID ${r.id}`, title: r.id,
   }, r.id.slice(-8));
   const list = table([
     ['State', (r) => [badge(r.status), r.dismissed_at && h('span', { class: 'muted' }, ' dismissed')]],
