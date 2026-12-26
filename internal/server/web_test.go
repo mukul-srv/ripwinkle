@@ -53,6 +53,15 @@ func TestDashboardAssets(t *testing.T) {
 	if err != nil || files == 0 {
 		t.Fatalf("%d files, %v", files, err)
 	}
+	// an unchanged file is not sent again
+	tag := get("/archivo.woff2").Header().Get("ETag")
+	again := httptest.NewRequest(http.MethodGet, "/archivo.woff2", nil)
+	again.Header.Set("If-None-Match", tag)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, again)
+	if tag == "" || w.Code != http.StatusNotModified || w.Body.Len() != 0 {
+		t.Errorf("font again: tag %q, %d, %d bytes", tag, w.Code, w.Body.Len())
+	}
 	if w := get("/nothing"); w.Code != http.StatusNotFound {
 		t.Errorf("/nothing: %d", w.Code)
 	}

@@ -5,7 +5,9 @@ package server
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
@@ -31,6 +33,7 @@ func dashboard(mux *http.ServeMux) {
 			return err
 		}
 		name := strings.TrimPrefix(file, "web/")
+		tag := fmt.Sprintf(`"%x"`, sha256.Sum256(data))
 		pattern := "GET /" + name
 		if name == "index.html" {
 			pattern = "GET /{$}"
@@ -44,6 +47,7 @@ func dashboard(mux *http.ServeMux) {
 			h.Set("X-Content-Type-Options", "nosniff")
 			h.Set("Referrer-Policy", "no-referrer")
 			h.Set("Cache-Control", "no-cache") // a new server version has new files
+			h.Set("ETag", tag)                 // so an unchanged file is not sent again
 			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 		})
 		return nil
