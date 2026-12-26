@@ -595,8 +595,13 @@ test('a paused queue is marked, and resumed', async ({ page }) => {
   await expect.poll(async () => (await json('/v1/queues')).queues.find((q) => q.name === 'other').paused).toBe(false);
 });
 
+// the server answers for 2 s with the overview it has read
+const inOverview = (workflow) => expect.poll(async () => (await json('/v1/overview')).unserved.map((u) => u.workflow))
+  .toContain(workflow);
+
 test('what needs action is counted in runs, the same in the menu', async ({ page }) => {
   for (let i = 0; i < 3; i++) await call('/v1/runs', 'POST', { workflow: 'nobody', queue: 'idle-queue' });
+  await inOverview('nobody');
   await logIn(page);
   const { queues, unserved } = await json('/v1/overview');
   const sum = (list, value) => list.reduce((n, x) => n + value(x), 0);
@@ -609,6 +614,7 @@ test('what needs action is counted in runs, the same in the menu', async ({ page
 test('a queue has the same state on Overview and on Queues', async ({ page }) => {
   await call('/v1/runs', 'POST', { workflow: 'nobody', queue: 'idle-queue' });
   await call('/v1/queues/other', 'PUT', { max_running: 1, paused: false });
+  await inOverview('nobody');
   await logIn(page);
   const passes = page.locator('.pass');
   await expect(passes.first()).toBeVisible();
