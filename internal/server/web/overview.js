@@ -92,7 +92,7 @@ function split(dead, blocked, noWorker) {
   const kinds = [['dead', dead], ['blocked', blocked], ['unserved', noWorker]].filter(([, n]) => n);
   const part = (kind, n) => {
     const word = kind === 'unserved' ? 'no worker' : kind;
-    const content = [h('b', {}, String(n)), h('span', {}, icon(kind), word)];
+    const content = [h('b', {}, h('i', { class: 'sw ' + kind, 'aria-hidden': 'true' }), String(n)), h('span', {}, icon(kind), word)];
     if (kind !== 'unserved') {
       return h('a', { href: '#/runs?' + new URLSearchParams({ view: 'action', status: kind }), 'data-key': kind + ' runs' }, content);
     }
@@ -124,20 +124,74 @@ function needsAction({ queues, unserved, outbox }, stuck) {
       stuck.length > 0 && h('ul', { class: 'stack tickets' }, alike(stuck).map((g) => ticket(g, more))),
       unserved.length > 0 && h('ul', { class: 'gaps', 'aria-label': 'No worker' }, unserved.map(missing)),
       outbox > 0 && h('p', {}, `${outbox} messages wait to be delivered to other shards.`)),
-    dead + blocked > 0 && h('a', { class: 'all', href: '#/runs?view=action', 'data-key': 'all action' }, `View all ${dead + blocked}`));
+    h('p', { class: 'more' }),
+    dead + blocked > 0 && h('a', { class: 'all', href: '#/runs?view=action', 'data-key': 'all action' },
+      `View ${dead + blocked} stopped ${dead + blocked === 1 ? 'run' : 'runs'}`));
 }
 
-// fit hides the tickets that would be cut by the end of the panel, so that it
-// ends on a whole one: "View all" has them. Only a panel of fixed height cuts.
-function fit(box) {
-  const list = box.querySelector('.tickets');
-  if (!list) return;
-  const area = list.parentElement;
-  const items = [...list.children];
-  for (const li of items) li.hidden = false;
-  for (let i = items.length - 1; i > 0 && area.scrollHeight > area.clientHeight + 1; i--) {
-    if (!items[i].querySelector('details[open]')) items[i].hidden = true;
+// A panel of fixed height shows whole rows only, and says how many follow.
+const overflows = (area) => area.scrollHeight > area.clientHeight + 1;
+const say = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+
+// fitNeed hides trailing tickets, which the link below has, and then ends the
+// panel on the last whole row.
+function fitNeed(area) {
+  if (!area) return;
+  const at = area.scrollTop;
+  const note = area.parentElement.querySelector(':scope > .more');
+  Object.assign(area.style, { flex: '', maxHeight: '' });
+  say(note, '');
+  const tickets = [...area.querySelectorAll('.tickets > li')];
+  for (const li of tickets) li.hidden = false;
+  if (area.querySelector('details[open]')) return; // an open ticket is read by scrolling
+  for (let i = tickets.length - 1; i > 0 && overflows(area); i--) tickets[i].hidden = true;
+  if (!overflows(area)) return;
+  say(note, '\u2193'); // takes its line before the rows are measured
+  const top = area.getBoundingClientRect().top - area.scrollTop;
+  const ends = [...area.querySelectorAll('.tickets > li:not([hidden]), .gaps > li, :scope > p')]
+    .map((el) => el.getBoundingClientRect().bottom - top).filter((end) => end <= area.clientHeight + 1);
+  if (ends.length) Object.assign(area.style, { flex: '0 0 auto', maxHeight: `${Math.max(...ends)}px` });
+  area.scrollTop = at;
+}
+
+// fitQueues gives the rows of cards a height at which whole ones fill the panel.
+function fitQueues(cards) {
+  if (!cards) return;
+  const area = cards.parentElement;
+  const at = area.scrollTop;
+  cards.style.gridAutoRows = '';
+  // the height of the layout: a card that still rises does not count
+  if (cards.offsetHeight > area.clientHeight + 1) {
+    const card = cards.firstElementChild.offsetHeight;
+    const gap = parseFloat(getComputedStyle(cards).rowGap);
+    const n = Math.max(1, Math.floor((area.clientHeight + gap) / (card + gap)));
+    cards.style.gridAutoRows = `${Math.max(card, (area.clientHeight - (n - 1) * gap) / n)}px`;
   }
+  area.scrollTop = at;
+}
+
+// follow counts what is below the end of each panel.
+function follow(box) {
+  const need = box.querySelector('.need .panel');
+  if (need) {
+    const end = need.getBoundingClientRect().bottom;
+    const n = [...need.querySelectorAll('.gaps > li')].filter((li) => li.getBoundingClientRect().bottom > end + 1).length;
+    say(need.parentElement.querySelector(':scope > .more'),
+      n ? `\u2193 ${n} more ${n === 1 ? 'workflow' : 'workflows'} with no worker` : '');
+  }
+  const cards = box.querySelector('.passes');
+  if (cards) {
+    const area = cards.parentElement;
+    const end = area.scrollTop + area.clientHeight + 1;
+    const n = [...cards.children].filter((c) => c.offsetTop - cards.firstElementChild.offsetTop + c.offsetHeight > end).length;
+    say(cards.closest('section').querySelector('h2 .more'), n ? `\u2193 ${n} more` : '');
+  }
+}
+
+function fit(box) {
+  fitNeed(box.querySelector('.need .panel'));
+  fitQueues(box.querySelector('.passes'));
+  follow(box);
 }
 
 function people({ queues }) {
@@ -228,7 +282,7 @@ function health({ queues, unserved }, limits) {
   const n = cards.length;
   balance(cards, 'wide', n <= 6 || n === 9 ? 3 : 4);
   balance(cards, 'mid', n === 2 || n === 4 ? 2 : 3);
-  return h('section', {}, h('h2', {}, 'Queue health'),
+  return h('section', {}, h('h2', {}, 'Queue health', h('span', { class: 'more' })),
     panel('Queues', {}, n === 0 ? h('p', { class: 'sheet' }, 'No queue has a run that is unfinished or dead.')
       : h('div', { class: 'passes' }, cards)));
 }
@@ -240,14 +294,26 @@ function share(sums) {
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
     return el;
   };
-  const all = sums.reduce((n, [, runs_]) => n + runs_, 0);
+  const some = sums.filter(([, n]) => n);
+  const all = some.reduce((n, [, runs_]) => n + runs_, 0);
+  // no part is a sliver: each has a least width, and together they fill the track
+  const widths = some.map(([, n]) => Math.max(n / all, 0.06));
+  const whole = widths.reduce((a, b) => a + b, 0);
   const picture = svg('svg', { class: 'share', 'aria-hidden': 'true' });
   let at = 0;
-  for (const [status, n] of sums) {
-    if (!n) continue;
-    picture.append(svg('rect', { x: `${(at / all) * 100}%`, width: `${(n / all) * 100}%`, height: '100%', class: status }));
-    at += n;
-  }
+  some.forEach(([status], i) => {
+    const width = (widths[i] / whole) * 100;
+    const part = svg('rect', { x: `${at}%`, width: `${width}%`, height: '100%', class: status });
+    if (status === 'unserved') {
+      // stripes, so that no worker is not read as an empty track
+      const stripes = svg('pattern', { id: 'stripes', width: 7, height: 7, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' });
+      stripes.append(svg('rect', { width: 7, height: 7, class: 'ground' }), svg('rect', { width: 3, height: 7, class: 'stripe' }));
+      picture.append(stripes);
+      part.setAttribute('fill', 'url(#stripes)');
+    }
+    picture.append(part);
+    at += width;
+  });
   return picture;
 }
 
@@ -276,6 +342,9 @@ export function overviewPage() {
   main.replaceChildren(heading('Overview', { class: 'vh' }), box);
   const resized = new ResizeObserver(() => fit(box));
   resized.observe(box);
+  box.addEventListener('toggle', () => fit(box), true);
+  box.addEventListener('scroll', () => follow(box), true);
+  void document.fonts.ready.then(() => fit(box));
   return {
     refresh: serial(async () => {
       const [o, stuck, limits] = await Promise.all([api('/v1/overview'),

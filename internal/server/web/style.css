@@ -128,9 +128,18 @@ dialog .row { justify-content: end; margin-top: 16px; }
 .need .title { font-stretch: 125%; font-weight: 800; font-size: 1.5rem; line-height: 1.05; }
 [data-live] { white-space: nowrap; }
 .need .share { flex: none; height: 16px; }
-.need .share rect { fill: var(--ink); }
-.need .share .blocked { fill: color-mix(in srgb, var(--ink) 60%, var(--bad)); }
-.need .share .unserved { fill: #fff; }
+.need .share .dead { fill: var(--ink); }
+.need .share .blocked { fill: var(--blocked); }
+.share pattern rect { stroke: none; }
+.share .ground { fill: var(--waiting); }
+.share .stripe { fill: var(--ink); }
+.sw { display: inline-block; width: 14px; height: 14px; margin-right: 5px; border: 1px solid var(--ink); border-radius: 3px; }
+.sw.dead { background: var(--ink); }
+.sw.blocked { background: var(--blocked); }
+.sw.unserved { background: repeating-linear-gradient(45deg, var(--ink) 0 3px, var(--waiting) 3px 7px); }
+.more { font-size: .875rem; font-weight: 700; letter-spacing: 0; font-stretch: 100%; }
+.more:empty { display: none; }
+h2 > .more { margin-left: auto; }
 .split3 { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 14px; }
 .split3 > * { display: flex; flex-direction: column; align-items: flex-start; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 8px; font-size: .875rem; font-weight: 700; text-align: left; text-decoration: none; }
 .split3 b { font-stretch: 125%; font-size: 1.7rem; line-height: 1; }
@@ -166,7 +175,10 @@ summary.stub:hover { background: #2a2e27; }
 .overview .panel.panel[data-more], .overview .panel.panel[data-scrolled] { mask-image: none; }
 .overview .panel { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .overview .need .panel { scrollbar-color: var(--ink) transparent; }
-.all { display: flex; flex: none; align-items: center; justify-content: center; min-height: 44px; border: 2px solid var(--ink); border-radius: 22px; font-weight: 800; text-decoration: none; }
+.all { margin-top: auto; display: flex; flex: none; align-items: center; justify-content: center; min-height: 44px; border: 2px solid var(--ink); border-radius: 22px; font-weight: 800; text-decoration: none; }
+
+/* one notch each, so that two neighbours do not join into one shape */
+.need.tk, .tk.pass { mask: radial-gradient(circle 11px at 0 var(--n), #0000 96%, #000); }
 
 /* queue cards: 12 columns, and each card says how many are its own */
 .overview > [data-sync=health] { container-type: inline-size; }
@@ -220,7 +232,7 @@ summary.stub:hover { background: #2a2e27; }
 .share .succeeded { fill: var(--ok); }
 .share .dead { fill: var(--bad); }
 .share .cancelled { fill: var(--idle); }
-.share .continued { fill: var(--surface); }
+.share .continued { fill: color-mix(in srgb, var(--idle) 45%, var(--surface)); }
 .results { display: flex; flex-wrap: wrap; gap: 0 16px; font-size: .875rem; }
 .results a { display: inline-flex; align-items: center; gap: 5px; min-width: 44px; min-height: 44px; white-space: nowrap; text-decoration: none; }
 .results .badge { padding: 0 5px; line-height: 1.5; }
@@ -344,6 +356,8 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
   .overview .panel { flex: 1 1 0; }
   /* the cards share the height of the panel, and never less than they need */
   .passes { flex: 1 0 auto; grid-auto-rows: minmax(max-content, 1fr); }
+  .overview [data-sync=health] .panel { scroll-snap-type: y mandatory; }
+  .pass { scroll-snap-align: start; }
   .people .panel { min-height: 4rem; }
   .ended .panel { max-height: 30vh; flex: 0 1 auto; }
   .need > details.help[open] p { max-height: 40vh; overflow: auto; }
@@ -360,12 +374,23 @@ ul.grid > li a { font-stretch: 125%; font-weight: 800; }
 @media (min-width: 1000px) and (min-height: 650px) and (max-height: 820px) {
   .need.tk { padding: 18px; gap: 8px; }
   .passes { gap: 10px; }
-  .pass { padding: 10px 16px; gap: 6px; }
-  .pass h2 { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 10px; font-size: 1.25rem; }
-  .pass .num { font-size: 3rem; }
-  .pips i, .pips svg { height: 12px; }
-  .overview > [data-sync=people], .overview > [data-sync=ended] { padding: 12px 18px; gap: 8px; }
-  .overview > [data-sync] h2 { font-size: 1.15rem; }
+  .pass { padding: 8px 12px; gap: 4px; border-radius: 22px; }
+  /* the arrow moves to the corner, so that two facts keep to one line */
+  .pass { position: relative; }
+  .pass h2 { padding-right: 40px; }
+  .pass .go { position: absolute; top: 8px; right: 8px; }
+  .pass .facts3 { gap: 0 8px; }
+  .facts3 a { font-size: .875rem; }
+  .facts3 b { font-size: 1.15rem; }
+  .pass h2 { gap: 0; font-size: 1.15rem; line-height: 1.15; }
+  .pass h2 > span { font-size: .875rem; }
+  .pass .num { font-size: 2.2rem; }
+  .pips i, .pips svg { height: 10px; }
+  .overview > [data-sync=people], .overview > [data-sync=ended] { padding: 10px 16px; gap: 4px; }
+  .overview > [data-sync] h2 { font-size: 1.1rem; }
+  /* "Details" sits beside the heading, and gives its line to the cards */
+  .ended { position: relative; }
+  .ended > details > summary { position: absolute; top: 0; right: 12px; min-height: 44px; }
   .ended .num, .people .num { font-size: 2.2rem; }
 }
 /* theme button */
@@ -475,7 +500,15 @@ th { transition: box-shadow var(--mid); }
 @media (max-width: 600px) {
   header { gap: 8px; }
   header strong { margin-right: 0; }
-  header nav { order: 1; width: 100%; }
+  /* one row, which scrolls sideways where it does not fit */
+  header nav { order: 1; width: 100%; flex-wrap: nowrap; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  header nav a { flex: 1 0 auto; justify-content: center; gap: 4px; min-width: 44px; padding: 0 5px; font-size: .875rem; }
+  header nav a:focus-visible { outline-offset: -4px; }
+}
+
+/* in one column a rising card would cover the gap under it */
+@media not all and (min-width: 1000px) and (min-height: 650px) {
+  .overview .pass.pass { animation: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
