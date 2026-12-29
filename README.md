@@ -155,6 +155,17 @@ A step's *result* is recorded once. Its *side effect* happens before that record
 
 `HTTPStep` (`c.http` in TypeScript) goes further for HTTP. The worker only records the request, and the engine sends it: it commits "sending" before the first byte, and saves each answer to a local spool before the database. A worker crash then has no effect on the call. What is left is the engine's own machine dying, or the network failing, after the first byte was sent and before the answer arrived. By default such a call is reported as unknown and not sent again; with an idempotency key or a check it can be resolved. Calls go only to hosts listed in `RIPWINKLE_HTTP_ALLOW`.
 
+## Replay and effect contract v1
+
+This version describes the workflow compatibility rules, not the package version. The [shared histories](testdata/conformance/histories.json) are executable examples for both SDKs.
+
+- Commands match by kind, name and canonical JSON input. Keep large identifiers as strings: a JavaScript number can lose digits before fingerprinting. Changing callback code alone does not change that fingerprint.
+- A live read-only position cannot replace a write. A missing parallel read may fill an empty slot only if the recorded matching effect is also accounted for in the batch. Incompatible histories block instead of assigning an old effect a new key.
+- A recorded undo obligation needs its handler during unwind. If it is gone, deploy compatible code before retrying. Never mark a write read-only to force progress.
+- A step key identifies an attempt lineage within a run, not a permanent business transaction. After pruning, repeated starts can create fresh work. Keep a separate business key when that matters.
+
+Before rollout, run `go test -timeout 60s ./sdk -run '^TestConformance'` and `npm test` in `sdk-ts`, then apply the [rollout gate](#operations) to your own histories. Passing the shared corpus does not validate a particular application upgrade.
+
 ## Guarantees and limits
 
 The chaos lab (`ripwinkle chaos`) kills workers and servers and cuts Redis and Postgres while runs execute, then checks that:
