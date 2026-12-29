@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -289,10 +290,23 @@ func (g *Gateway) save(e *entry) error {
 func (g *Gateway) Metrics(m map[string]float64) {
 	m["ripwinkle_gateway_unknown_total"] = float64(g.unknown.Load())
 	m["ripwinkle_spool_errors_total"] = float64(g.spoolErrors.Load())
-	files, err := os.ReadDir(g.config.Spool)
+	// A failed database can leave a large backlog. Bound both memory and stats per scrape.
+	const budget = 256
+	dir, err := os.Open(g.config.Spool)
 	if err != nil {
 		m["ripwinkle_spool_unreadable"] = 1
 		return
+	}
+	defer dir.Close()
+	files, err := dir.ReadDir(budget + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		m["ripwinkle_spool_unreadable"] = 1
+		return
+	}
+	m["ripwinkle_spool_truncated"] = 0
+	if len(files) > budget {
+		m["ripwinkle_spool_truncated"] = 1
+		files = files[:budget]
 	}
 	var oldest, bytes float64
 	m["ripwinkle_spool_unreadable"] = 0

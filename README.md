@@ -239,7 +239,7 @@ testdata/         histories that both SDKs must replay the same way
 
 **Watch.** Scrape `/metrics` with the read token and start from the sample alerts. The dashboard's overview shows dead and blocked runs, and due runs that no worker serves.
 
-When `serve` runs a gateway, `/metrics` includes spool bytes, oldest response age, unreadable state, spool errors and unknown send outcomes. The unknown counter counts attempts seen by this process, not all unresolved calls after a crash. Monitor free volume space and failed scrapes separately; a database outage can interrupt metrics. For standalone gateways monitor their logs and spool volume directly. Assign owners to blocked and undismissed dead runs before their backlog grows.
+When `serve` runs a gateway, `/metrics` includes spool bytes, oldest response age, unreadable state, spool errors and unknown send outcomes. Each scrape examines at most 256 directory entries; when `ripwinkle_spool_truncated` is 1, size and age are lower bounds and the backlog needs inspection. The unknown counter counts attempts seen by this process, not all unresolved calls after a crash. Monitor free volume space and failed scrapes separately; a database outage can interrupt metrics. For standalone gateways monitor their logs and spool volume directly. Assign owners to blocked and undismissed dead runs before their backlog grows.
 
 Keep tokens separate by role and deployment. Restrict the listener to trusted networks behind TLS. Drain callers before replacing a token, restart with the replacement, check access with each role and confirm the retired token fails. Do not share a deployment between mutually untrusted teams.
 

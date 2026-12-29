@@ -6,7 +6,7 @@ groups:
   - name: ripwinkle
     rules:
       - alert: RipwinkleSpoolAtRisk
-        expr: ripwinkle_spool_unreadable > 0 or ripwinkle_spool_oldest_seconds > 60 or increase(ripwinkle_spool_errors_total[5m]) > 0
+        expr: ripwinkle_spool_truncated > 0 or ripwinkle_spool_unreadable > 0 or ripwinkle_spool_oldest_seconds > 60 or increase(ripwinkle_spool_errors_total[5m]) > 0
         annotations:
           summary: "Check gateway volume and Postgres; preserve unsettled responses"
       - alert: RipwinkleUncertainCalls

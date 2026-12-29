@@ -42,13 +42,27 @@ func parse(t testing.TB, allow, private string) Config {
 	return c
 }
 
+func TestSpoolScrapeBudget(t *testing.T) {
+	c := parse(t, "api.example.com", "")
+	g, err := New(nil, nil, c, slog.Default())
+	must(t, err)
+	for i := range 257 {
+		must(t, os.WriteFile(fmt.Sprintf("%s/%d.json", c.Spool, i), []byte("0"), 0600))
+	}
+	m := map[string]float64{}
+	g.Metrics(m)
+	if m["ripwinkle_spool_truncated"] != 1 || m["ripwinkle_spool_bytes"] != 256 {
+		t.Fatal(m)
+	}
+}
+
 func TestSpoolMetrics(t *testing.T) {
 	c := parse(t, "api.example.com", "")
 	g, err := New(nil, nil, c, slog.Default())
 	must(t, err)
 	m := map[string]float64{}
 	g.Metrics(m)
-	if len(m) != 5 || m["ripwinkle_spool_bytes"] != 0 {
+	if len(m) != 6 || m["ripwinkle_spool_bytes"] != 0 {
 		t.Fatal(m)
 	}
 	e := entry{Call: store.Call{ID: "example"}}
