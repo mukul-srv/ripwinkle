@@ -254,6 +254,9 @@ func serve(ctx context.Context, st *store.Store, addr, redisURL string, calls ga
 		return err
 	}
 	api := server.New(st, bus, tokens, log)
+	if calling != nil {
+		api.GatewayMetrics = calling.Metrics
+	}
 	if hosts := os.Getenv("RIPWINKLE_HOSTS"); hosts != "" {
 		api.Hosts = strings.Split(hosts, ",")
 	}

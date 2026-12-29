@@ -174,7 +174,7 @@ These are tests, not proofs. The limits:
 
 - **Workflow code must be deterministic.** TypeScript replaces clocks and randomness and refuses timers and `fetch` in workflow code. Go cannot, so `ripwinkle vet` checks statically, and development mode replays every run before it ends. A Go closure that reads outside state can still escape both.
 - **Changed code blocks a run, it does not corrupt it.** A run whose recorded effects no longer match the code becomes `blocked` until you deploy matching code and retry it.
-- A payload (input or step result) is at most 1 MiB. A run has at most 10,000 events and 64 MiB of history; use `ContinueAsNew` or child workflows for longer work.
+- A payload (input or step result) is at most 1 MiB. 10,000 positioned events and 64 MiB of live history are admission thresholds, not storage caps. New positions are refused at the limit; existing attempts, results, server events and unwind can still add data. Watch `history_len`, `history_bytes` and `near_history_limit` (80%). Bound parallelism and use child workflows or `ContinueAsNew` early, after outstanding work and undo obligations are resolved.
 - Durability is that of Postgres. `synchronous_commit` must be on, and a failover to an asynchronous replica can lose the last commits.
 - Several databases can be given as shards. A queue lives on one shard for good, so one queue does not scale past one database, and shards cannot be removed or reordered.
 - There are three token roles (admin, worker, read), no user accounts and no tenants. The server speaks plain HTTP: put TLS in front of it.
@@ -229,9 +229,19 @@ testdata/         histories that both SDKs must replay the same way
 
 **Backup.** Everything the engine knows is in its Postgres database, or databases if you use shards: back them up as usual, and restore all shards from the same time. Redis holds nothing to keep. Your own `ripwinkle_effects` table (from `TxStep`) belongs to your database and its backups. The spool directory holds answers of HTTP calls that are not in the database yet, so give it a volume.
 
+**Restore drill.** Stop new starts, schedulers, gateways and workers before restoring. Preserve each gateway's spool. Restore the engine shards in their original order and application databases to a consistent recovery point in isolation. Reconnect the original spool to its gateway. Compare outstanding child messages, provider receipts and application effect keys against run histories before enabling external traffic. Never replay a restored backup against production providers to see what happens. Record the recovery point, elapsed recovery time, missing outcomes and who reconciled them. Keep a unique business operation ID in the application beyond the longest provider retry, backup and inbox replay windows: a start after pruning gets a new run ID and new step keys.
+
+**Unknown HTTP outcome.** Pause the affected queue and check for still-running attempts. Use the run ID and sequence in gateway logs to locate the call and attempt in history. Look up the business reference and original idempotency key at the provider. If accepted, reconcile the existing result; if definitively absent and no attempt can still arrive, use the original key within its validity window. If neither is established, leave the run for an operator. Never fork or manually retry just to clear the alert. Record the owner and resolution without logging bodies or credentials.
+
+**Rollout gate.** Keep a private set of representative histories, including cancelled, reset, delayed and parallel runs. Run Go `Replay` and TypeScript `replay` with the candidate workflow in separate time-limited test processes. Reject blocked, inconclusive, timed-out or missing histories. Replay checks command compatibility, not output equivalence or changes inside a callback. Compare business results separately. Route new versions to a separate queue until old work drains; roll back to the compatible worker before retrying a blocked run. Use strings for IDs outside JavaScript's safe integer range.
+
 **Upgrade.** `serve` and `migrate` apply new migrations at start. Within a major version, old and new servers can run side by side. Upgrade to 1.1 in a quiet period: it builds indexes on `runs`, and reads and writes of runs wait for that (13 to 16 s with 1 million runs).
 
 **Watch.** Scrape `/metrics` with the read token and start from the sample alerts. The dashboard's overview shows dead and blocked runs, and due runs that no worker serves.
+
+When `serve` runs a gateway, `/metrics` includes spool bytes, oldest response age, unreadable state, spool errors and unknown send outcomes. Each scrape examines at most 256 directory entries; when `ripwinkle_spool_truncated` is 1, size and age are lower bounds and the backlog needs inspection. The unknown counter counts attempts seen by this process, not all unresolved calls after a crash. Monitor free volume space and failed scrapes separately; a database outage can interrupt metrics. For standalone gateways monitor their logs and spool volume directly. Assign owners to blocked and undismissed dead runs before their backlog grows.
+
+Keep tokens separate by role and deployment. Restrict the listener to trusted networks behind TLS. Drain callers before replacing a token, restart with the replacement, check access with each role and confirm the retired token fails. Do not share a deployment between mutually untrusted teams.
 
 Retention, tokens and the audit log are under [Configuration](#configuration). Payloads are stored readable: encrypt in the workflow what the database must not show.
 

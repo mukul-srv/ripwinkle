@@ -21,6 +21,9 @@ func (s *Server) scrape(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	gauges := map[string]float64{}
+	if s.GatewayMetrics != nil {
+		s.GatewayMetrics(gauges)
+	}
 	for _, st := range s.store.Shards() {
 		counts, err := st.Counts(r.Context())
 		if err != nil {

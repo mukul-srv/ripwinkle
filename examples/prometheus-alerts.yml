@@ -5,6 +5,19 @@
 groups:
   - name: ripwinkle
     rules:
+      - alert: RipwinkleSpoolAtRisk
+        expr: ripwinkle_spool_truncated > 0 or ripwinkle_spool_unreadable > 0 or ripwinkle_spool_oldest_seconds > 60 or increase(ripwinkle_spool_errors_total[5m]) > 0
+        annotations:
+          summary: "Check gateway volume and Postgres; preserve unsettled responses"
+      - alert: RipwinkleUncertainCalls
+        expr: increase(ripwinkle_gateway_unknown_total[5m]) > 0
+        annotations:
+          summary: "Reconcile unknown HTTP attempts with the provider before manual retry"
+      - alert: RipwinkleBlocked
+        expr: max by (queue) (ripwinkle_runs{status="blocked"}) > 0
+        for: 5m
+        annotations:
+          summary: "Check compatible worker versions for {{ $labels.queue }}"
       - alert: RipwinkleDeadRuns
         expr: max by (queue) (ripwinkle_runs{status="dead"}) > 0
         for: 5m
