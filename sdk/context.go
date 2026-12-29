@@ -59,21 +59,22 @@ type resetPosition struct {
 // position is one command of the live history or of this replay. One that is
 // neither used nor started was reset by a retry and waits for its command.
 type position struct {
-	seq      int
-	id       int64 // of its first event
-	next     int   // where a retry begins again if it failed; 0 until the function knows
-	name, fp string
-	used     bool // by a command of this replay
-	started  bool // has events
-	readOnly bool
-	intent   bool // its effect may have happened
-	undo     bool // the intent registers a compensation
-	unsure   bool // a failed attempt may have had its effect
-	attempt  int  // the last failed one
-	wait     *time.Time
-	child    string
-	unknown  int64 // the http_unknown event that asks for a check
-	done     *event
+	pairedWrite *position // a gap read must not orphan an identical effect in this batch
+	seq         int
+	id          int64 // of its first event
+	next        int   // where a retry begins again if it failed; 0 until the function knows
+	name, fp    string
+	used        bool // by a command of this replay
+	started     bool // has events
+	readOnly    bool
+	intent      bool // its effect may have happened
+	undo        bool // the intent registers a compensation
+	unsure      bool // a failed attempt may have had its effect
+	attempt     int  // the last failed one
+	wait        *time.Time
+	child       string
+	unknown     int64 // the http_unknown event that asks for a check
+	done        *event
 }
 
 // unwind is the stored unwind_started event.
@@ -403,7 +404,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		c.replaced++
 	}
 	// A gap never had an event, so no effect can have used its key.
-	p := &position{seq: gap, name: name, fp: fp, readOnly: readOnly, used: true}
+	p := &position{seq: gap, name: name, fp: fp, readOnly: readOnly, used: true, pairedWrite: incompatible}
 	if gap < 0 {
 		p.seq = len(c.pos)
 		c.pos = append(c.pos, p)

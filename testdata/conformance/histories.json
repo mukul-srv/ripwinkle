@@ -2366,6 +2366,18 @@
     ]
   },
   {
+    "name": "an unpaired read cannot orphan an identical effect across a gap",
+    "program": [{ "op": "step", "name": "a", "mode": "readOnly" }],
+    "task": { "events": [{
+      "id": 1, "seq": 1, "type": "step_intent", "name": "a", "data": {},
+      "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+    }] },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 1 (\"a\") has a different read-only setting" },
+      "status": "blocked"
+    }]]
+  },
+  {
     "name": "a missing parallel read must not take its identical write",
     "program": [
       {

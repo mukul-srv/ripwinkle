@@ -195,6 +195,7 @@ export interface Task {
  * nor started was reset by a retry and waits for its command.
  */
 interface Position {
+  pairedWrite?: Position;
   seq: number;
   id: number; // of its first event
   next: number; // where a retry begins again if it failed; 0 until the function knows
@@ -554,6 +555,7 @@ export class Execution implements Context {
     }
     // A gap never had an event, so no effect can have used its key.
     const p = position(gap < 0 ? this.pos.length : gap, { name, fp, readOnly, used: true });
+    if (incompatible) p.pairedWrite = incompatible;
     this.pos[p.seq] = p;
     this.issued.push(p);
     return p;
@@ -877,6 +879,10 @@ export class Execution implements Context {
       s.key ||= this.key(s.pos.seq);
       if (!undoing) this.registerUndo(s.pos, s.key, s.options);
       if (!this.result(s.pos)) todo.push(s as Step & { pos: Position });
+    }
+    for (const { pos } of todo) {
+      const w = pos.pairedWrite;
+      if (w && !w.used) throw new Blocked(`position ${w.seq} (${JSON.stringify(w.name)}) has a different read-only setting`);
     }
     if (todo.length === 0 || (this.unwind && !undoing) || ((await this.checkpoint()) && !undoing)) return;
 

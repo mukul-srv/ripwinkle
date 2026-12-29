@@ -239,6 +239,11 @@ func (c *Context) runSteps(calls []*Call, undoing bool) {
 			todo = append(todo, s)
 		}
 	}
+	for _, s := range todo {
+		if w := s.pos.pairedWrite; w != nil && !w.used {
+			c.block(fmt.Sprintf("position %d (%q) has a different read-only setting", w.seq, w.name))
+		}
+	}
 	if len(todo) == 0 || c.unwind != nil && !undoing || c.checkpoint() && !undoing {
 		return
 	}
