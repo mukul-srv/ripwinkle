@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"net"
-	"net/http"
 	"net/url"
 	"testing"
 
@@ -29,21 +27,10 @@ func TestServerKilledAroundDelivery(t *testing.T) {
 	must(t, err)
 	t.Cleanup(far.Close)
 
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
-	addr := l.Addr().String()
-	l.Close()
-	api := "http://" + addr
+	var api string
 	serve := func() *process {
-		p := spawn(t, "cli", w.env(w.dsn+" "+u.String()), "serve", "-addr", addr)
-		eventually(t, "the server", func() bool {
-			res, err := http.Get(api + "/readyz")
-			if err != nil {
-				return false
-			}
-			res.Body.Close()
-			return res.StatusCode == 200
-		})
+		p, address := startServer(t, w.env(w.dsn+" "+u.String()))
+		api = address
 		return p
 	}
 	hold := func(pool *pgxpool.Pool, lock string) pgx.Tx {

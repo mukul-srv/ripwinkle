@@ -151,25 +151,34 @@ func newWorld(t *testing.T, gatewayInServer bool) *world {
 		_, _ = rw.Write([]byte("done"))
 	}))
 	t.Cleanup(w.target.Close)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	must(t, err)
-	addr := l.Addr().String()
-	l.Close()
-	w.api = "http://" + addr
-	args := []string{"serve", "-addr", addr}
+	var flags []string
 	if gatewayInServer {
-		args = append(args, w.gatewayFlags()...)
+		flags = w.gatewayFlags()
 	}
-	spawn(t, "cli", w.env(w.dsn), args...)
+	_, w.api = startServer(t, w.env(w.dsn), flags...)
+	return w
+}
+
+// Let the child bind its own port. Closing a probe listener lets a parallel test steal it.
+func startServer(t *testing.T, env []string, flags ...string) (*process, string) {
+	t.Helper()
+	p := spawn(t, "cli", env, append([]string{"serve", "-addr", "127.0.0.1:0"}, flags...)...)
+	var api string
 	eventually(t, "the server", func() bool {
-		res, err := http.Get(w.api + "/readyz")
+		_, rest, ok := strings.Cut(p.output(), "listening addr=")
+		addr, _, complete := strings.Cut(rest, "\n")
+		if !ok || !complete {
+			return false
+		}
+		api = "http://" + strings.TrimSpace(addr)
+		res, err := http.Get(api + "/readyz")
 		if err != nil {
 			return false
 		}
 		res.Body.Close()
 		return res.StatusCode == 200
 	})
-	return w
+	return p, api
 }
 
 func (w *world) gatewayFlags() []string {
