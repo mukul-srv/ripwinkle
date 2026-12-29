@@ -234,6 +234,71 @@ func TestHTTPCompensationRefused(t *testing.T) {
 	}
 }
 
+func TestCancelAfterUndoRemoved(t *testing.T) {
+	for _, mode := range []string{"local", "http", "force"} {
+		t.Run(mode, func(t *testing.T) {
+			var effects calls
+			w := newWorld(t, func(rw http.ResponseWriter, r *http.Request) {
+				effects.add("%s %s", r.URL.Path, r.Header.Get("Idempotency-Key"))
+			})
+			deploy := func(handler bool) func() {
+				return w.work(w.Client, func(k *Worker) {
+					Register(k, "book", func(c *Context, _ string) (string, error) {
+						if mode == "http" {
+							opts := []Option{WithKey("")}
+							if handler {
+								opts = append(opts, WithHTTPCompensation(func(*Response) Request {
+									return Request{Method: "POST", URL: w.target.URL + "/release"}
+								}, WithKey("")))
+							}
+							if _, err := HTTPStep(c, "reserve", Request{Method: "POST", URL: w.target.URL + "/reserve"}, opts...); err != nil {
+								return "", err
+							}
+						} else {
+							var opts []Option
+							if handler {
+								opts = append(opts, WithCompensation(func(ctx context.Context, _ *string) error {
+									effects.add("/release %s", Key(ctx))
+									return nil
+								}))
+							}
+							if _, err := Step(c, "reserve", "room", func(ctx context.Context, room string) (string, error) {
+								effects.add("/reserve %s", Key(ctx))
+								return room, nil
+							}, opts...); err != nil {
+								return "", err
+							}
+						}
+						return WaitSignal[string](c, "confirm", 0)
+					})
+				})
+			}
+			stop := deploy(true)
+			id := w.start("book", "")
+			eventually(t, "reservation completed", func() bool { return slices.Contains(w.events(id), "1 signal_waiting") })
+			w.status(id, "waiting")
+			stop()
+			stop = deploy(false)
+			must(t, w.Cancel(ctx, id, false))
+			if err := w.result(id, nil); !errors.Is(err, &Error{Code: "blocked"}) || !strings.Contains(err.Error(), "reserve") || !strings.Contains(err.Error(), "undo handler") {
+				t.Fatalf("cancel without handler: %v", err)
+			}
+			stop()
+			want := []string{"/reserve " + id + ":0:0"}
+			equal(t, "before recovery", effects.all(), want)
+			if mode == "force" {
+				must(t, w.Cancel(ctx, id, true))
+			} else {
+				deploy(true)
+				w.retry(id)
+				want = append(want, "/release "+id+":0:0:undo")
+			}
+			w.status(id, "cancelled")
+			equal(t, "effects", effects.all(), want)
+		})
+	}
+}
+
 func TestReorderedDuringUnwind(t *testing.T) {
 	w := newWorld(t, nil)
 	w.work(w.Client, func(k *Worker) {

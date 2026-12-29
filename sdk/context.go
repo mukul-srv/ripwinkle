@@ -302,7 +302,7 @@ func (c *Context) apply(e event) {
 	case "child_started":
 		p.child = d.Child
 	case "http_requested":
-		p.intent, p.unknown = true, 0
+		p.intent, p.undo, p.unknown = true, p.undo || d.Undo, 0
 	case "http_unknown":
 		p.unknown = e.ID
 	case "step_completed", "step_failed", "sleep_done", "signal_received", "signal_timeout", "child_done", "marker", "http_done":

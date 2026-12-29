@@ -488,6 +488,7 @@ export class Execution implements Context {
         break;
       case "http_requested":
         p.intent = true;
+        p.undo ||= !!d.undo;
         p.unknown = 0;
         break;
       case "http_unknown":
@@ -874,7 +875,7 @@ export class Execution implements Context {
       }
       if (!s.pos) continue;
       s.key ||= this.key(s.pos.seq);
-      if (compensated(s.options)) this.undos.push({ name: s.name, pos: s.pos, key: s.key + ":undo", options: s.options });
+      if (!undoing) this.registerUndo(s.pos, s.key, s.options);
       if (!this.result(s.pos)) todo.push(s as Step & { pos: Position });
     }
     if (todo.length === 0 || (this.unwind && !undoing) || ((await this.checkpoint()) && !undoing)) return;
@@ -969,6 +970,15 @@ export class Execution implements Context {
     if (this.buffered > maxPayload) await this.append();
   }
 
+  /** A deployment cannot discard an obligation recorded by an earlier worker. */
+  private registerUndo(pos: Position, key: string, options: StepOptions) {
+    const u = { name: pos.name, pos, key: key + ":undo", options };
+    if (compensated(options)) this.undos.push(u);
+    else if (pos.undo && this.needed(u)) {
+      throw new Blocked(`position ${pos.seq} (${JSON.stringify(pos.name)}) requires a local or HTTP undo handler`);
+    }
+  }
+
   /** Whether the effect of the step may have happened. */
   private needed(u: Undo): boolean {
     const e = this.result(u.pos);
@@ -1032,7 +1042,7 @@ export class Execution implements Context {
     const p = this.take(undoing ? "undo" : "http", name, plain(id), false, undoing);
     if (!p) return undefined;
     const key = undoKey ?? this.key(p.seq);
-    if (compensated(o)) this.undos.push({ name, pos: p, key: key + ":undo", options: o });
+    if (!undoing) this.registerUndo(p, key, o);
     if (this.result(p) || (this.unwind && !undoing) || ((await this.checkpoint()) && !undoing)) return p;
 
     const data = {
