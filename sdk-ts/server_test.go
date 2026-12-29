@@ -35,6 +35,32 @@ func TestClient(t *testing.T) {
 	}
 }
 
+func TestKilledParallelGap(t *testing.T) {
+	t.Parallel()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("needs node")
+	}
+	e := enginetest.New(t)
+	effects := t.TempDir()
+	hold := "1"
+	worker := func(url string) *exec.Cmd {
+		cmd := exec.Command(node, "test/worker.ts")
+		cmd.Env = append(os.Environ(), "RIPWINKLE_URL="+url, "EFFECTS="+effects, "RIPWINKLE_HOLD_READ="+hold)
+		hold = "0"
+		return cmd
+	}
+	id := e.Start(t, "gap", "")
+	// The read hangs until the kill. Call one stores the intent, two the write result.
+	run, killed := e.Work(t, worker, id, 2, true)
+	if !killed || run.Status != "succeeded" || string(run.Output) != `["read","write"]` {
+		t.Fatalf("killed=%v, %s %s: %+v", killed, run.Status, run.Output, run.Error)
+	}
+	if writes, err := os.ReadFile(filepath.Join(effects, "writes")); err != nil || string(writes) != id+":1:0\n" {
+		t.Fatalf("writes: %q, %v", writes, err)
+	}
+}
+
 // Whatever call the worker process dies at, a trip has all its effects or none.
 func TestKill(t *testing.T) {
 	node, err := exec.LookPath("node")

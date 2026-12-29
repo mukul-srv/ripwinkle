@@ -1,5 +1,5 @@
 // The worker process of server_test.go. An effect is a file with the key of its step.
-import { rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, rmSync, writeFileSync } from "node:fs";
 import { call, Client, ContinueAsNew, RipwinkleError, Worker, type Context, type StepInfo } from "../src/index.ts";
 
 const { RIPWINKLE_URL, TARGET_URL, EFFECTS } = process.env as Record<string, string>;
@@ -30,6 +30,13 @@ async function trip(c: Context, input: { fail?: boolean; again?: boolean }) {
 }
 
 const worker = new Worker(new Client(RIPWINKLE_URL!), { development: true });
+worker.register("gap", (c: Context) => c.parallel([
+  call("same", "write", () => process.env.RIPWINKLE_HOLD_READ === "1" ? new Promise<string>(() => {}) : "read", { readOnly: true }),
+  call("same", "write", (_, step) => {
+    appendFileSync(file("writes"), step.key + "\n");
+    return "write";
+  }),
+]));
 worker.register("trip", trip);
 worker.register("child", (c: Context, id: string) => c.step("look", id, () => "seen", { readOnly: true }));
 await worker.run();

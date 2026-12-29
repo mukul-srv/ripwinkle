@@ -445,6 +445,9 @@ export class Execution implements Context {
         this.abandon(this.refusal(e));
       }
     }
+    for (const p of this.pos) {
+      if (p?.intent && p.readOnly) throw new Blocked(`position ${p.seq} (${JSON.stringify(p.name)}) has both an intent and a read-only event`);
+    }
     if (this.cancelled && !this.unwind) await this.startUnwind();
   }
 
@@ -506,6 +509,7 @@ export class Execution implements Context {
     const fp = fingerprint(kind, name, input);
     let gap = -1;
     let first: Position | undefined;
+    let incompatible: Position | undefined;
     // reset positions so far that no new command has replaced
     let spare = -this.replaced;
     let effects = false;
@@ -516,7 +520,7 @@ export class Execution implements Context {
         if (gap < 0) gap = seq;
       } else if (p.used) {
         if (!undoing && seq === this.low) this.low++;
-      } else if (p.fp === fp) {
+      } else if (p.fp === fp && (!p.started || p.readOnly === readOnly)) {
         if (first && !this.healed) {
           this.healed = true;
           this.logger.warn("healed: the workflow issues its commands in another order than the history", { command: kind, name, position: seq });
@@ -526,6 +530,7 @@ export class Execution implements Context {
         this.issued.push(p);
         return p;
       } else if (p.started) {
+        if (p.fp === fp) incompatible ??= p;
         first ??= p;
         if (!p.readOnly) {
           effects = true;
@@ -534,6 +539,10 @@ export class Execution implements Context {
       } else {
         spare++;
       }
+    }
+    // Only a read can be missing from a parallel batch whose intents survived.
+    if (incompatible && !(readOnly && gap >= 0)) {
+      throw new Blocked(`position ${incompatible.seq} (${JSON.stringify(name)}) has a different read-only setting`);
     }
     if (this.unwind && !undoing) return undefined;
     if (gap < 0 && effects && !readOnly) {

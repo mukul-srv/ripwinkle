@@ -235,6 +235,11 @@ func (c *Context) load() {
 		}
 		events, next = page.Events, page.Next
 	}
+	for _, p := range c.pos {
+		if p != nil && p.intent && p.readOnly {
+			c.block(fmt.Sprintf("position %d (%q) has both an intent and a read-only event", p.seq, p.name))
+		}
+	}
 	if c.cancelled && c.unwind == nil {
 		c.startUnwind()
 	}
@@ -338,6 +343,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		end = c.unwind.AtSeq
 	}
 	fp, gap, first := fingerprint(kind, name, input), -1, (*position)(nil)
+	var incompatible *position
 	// reset positions so far that no new command has replaced
 	spare := -c.replaced
 	effects, replace := false, false
@@ -352,7 +358,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 			if !undoing && seq == c.low {
 				c.low++
 			}
-		case p.fp == fp:
+		case p.fp == fp && (!p.started || p.readOnly == readOnly):
 			if first != nil && !c.healed {
 				c.healed = true
 				c.log.Warn("healed: the workflow issues its commands in another order than the history",
@@ -365,6 +371,9 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 			c.issued = append(c.issued, p)
 			return p
 		case p.started:
+			if p.fp == fp && incompatible == nil {
+				incompatible = p
+			}
 			if first == nil {
 				first = p
 			}
@@ -374,6 +383,12 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		default:
 			spare++
 		}
+	}
+	// Only a read can be missing from a parallel batch whose intents survived.
+	if incompatible != nil && !(readOnly && gap >= 0) {
+		c.mu.Unlock()
+		defer c.mu.Lock()
+		c.block(fmt.Sprintf("position %d (%q) has a different read-only setting", incompatible.seq, name))
 	}
 	if c.unwind != nil && !undoing {
 		return nil
