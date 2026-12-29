@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/mukul-srv/ripwinkle/internal/gateway"
 	"github.com/mukul-srv/ripwinkle/internal/store"
 	"github.com/mukul-srv/ripwinkle/internal/telemetry"
 	"github.com/mukul-srv/ripwinkle/internal/wake"
@@ -652,7 +653,8 @@ func TestAdminWritesAreLogged(t *testing.T) {
 }
 
 func TestQueueGaugesAndSampleAlerts(t *testing.T) {
-	a := start(t, newStore(t), redisOff, Tokens{})
+	st := newStore(t)
+	a := start(t, st, redisOff, Tokens{})
 	metrics := func() string {
 		t.Helper()
 		res, err := http.Get(a.url + "/metrics")
@@ -693,9 +695,21 @@ func TestQueueGaugesAndSampleAlerts(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("no metric in the alerts")
 	}
-	text := metrics()
+	config, err := gateway.ParseConfig("api.example.com", "", "", t.TempDir())
+	must(t, err)
+	g, err := gateway.New(st, nil, config, slog.Default())
+	must(t, err)
+	s := New(st, nil, Tokens{}, slog.Default())
+	defer s.stop()
+	s.GatewayMetrics = g.Metrics
+	res := httptest.NewRecorder()
+	s.Handler().ServeHTTP(res, httptest.NewRequest("GET", a.url+"/metrics", nil))
+	if res.Code != http.StatusOK {
+		t.Fatalf("metrics: %d %s", res.Code, res.Body.String())
+	}
+	text := res.Body.String()
 	for _, name := range names {
-		if !strings.Contains(text, "\n"+name+"{") {
+		if !strings.Contains(text, "\n"+name+"{") && !strings.Contains(text, "\n"+name+" ") {
 			t.Error("no metric", name)
 		}
 	}

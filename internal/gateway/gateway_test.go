@@ -42,6 +42,37 @@ func parse(t testing.TB, allow, private string) Config {
 	return c
 }
 
+func TestSpoolMetrics(t *testing.T) {
+	c := parse(t, "api.example.com", "")
+	g, err := New(nil, nil, c, slog.Default())
+	must(t, err)
+	m := map[string]float64{}
+	g.Metrics(m)
+	if len(m) != 5 || m["ripwinkle_spool_bytes"] != 0 {
+		t.Fatal(m)
+	}
+	e := entry{Call: store.Call{ID: "example"}}
+	must(t, g.save(&e))
+	old := time.Now().Add(-time.Hour)
+	must(t, os.Chtimes(e.file, old, old))
+	g.Metrics(m)
+	if m["ripwinkle_spool_bytes"] <= 0 || m["ripwinkle_spool_oldest_seconds"] < 3599 {
+		t.Fatal(m)
+	}
+	must(t, os.WriteFile(e.file, []byte("{"), 0600))
+	g.spooled()
+	g.Metrics(m)
+	if m["ripwinkle_spool_errors_total"] != 1 {
+		t.Fatal(m)
+	}
+	must(t, os.Remove(e.file))
+	must(t, os.Remove(c.Spool))
+	g.Metrics(m)
+	if m["ripwinkle_spool_unreadable"] != 1 {
+		t.Fatal(m)
+	}
+}
+
 func TestAllowlist(t *testing.T) {
 	c := parse(t, "api.example.com, *.good.org,db.test:5000,[2606:4700::1]:443", "")
 	for u, want := range map[string]bool{
