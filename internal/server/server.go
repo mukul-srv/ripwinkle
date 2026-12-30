@@ -48,7 +48,8 @@ const (
 // Server is one API server. Run must be running for long polls and timers.
 type Server struct {
 	// Traces gets the trace of each run that ends; nil: no tracing. Set it before Run.
-	Traces *telemetry.Exporter
+	Traces         *telemetry.Exporter
+	GatewayMetrics func(map[string]float64)
 	// Hosts, if set, are the only Host headers accepted, without their ports.
 	Hosts   []string
 	metrics telemetry.Metrics

@@ -621,6 +621,25 @@ func TestUnreceivedClaimIsReleased(t *testing.T) {
 	equal(t, status(t, s, lost.Run.ID, StatusQueued).Crashes, 0)
 }
 
+func TestStartKeyExpiresOnlyAfterPruning(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	request := NewRun{Workflow: "wf", IdempotencyKey: "order-42", Input: js(`1`)}
+	id := create(t, s, request).ID
+	task := claimOne(t, s)
+	must(t, finish(s, id, task.Epoch, StatusSucceeded, nil, nil))
+	sql(t, s, `UPDATE runs SET finished_at = now() - interval '31 days' WHERE id = $1`, id)
+	equal(t, create(t, s, request).ID, id)
+	n, err := s.Prune(ctx)
+	must(t, err)
+	equal(t, n, 1)
+	next := create(t, s, request).ID
+	if next == id {
+		t.Fatal("pruned run retained its start key")
+	}
+	equal(t, create(t, s, request).ID, next)
+}
+
 func TestPrune(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

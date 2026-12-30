@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -231,11 +232,16 @@ func (c *Context) runSteps(calls []*Call, undoing bool) {
 		if s.key == "" {
 			s.key = c.key(s.pos.seq)
 		}
-		if s.opts.compensated() {
-			c.undos = append(c.undos, undo{s.name, s.pos, s.key + ":undo", s.opts})
+		if !undoing {
+			c.registerUndo(s.pos, s.key, s.opts)
 		}
 		if c.result(s.pos) == nil {
 			todo = append(todo, s)
+		}
+	}
+	for _, s := range todo {
+		if w := s.pos.pairedWrite; w != nil && !w.used {
+			c.block(fmt.Sprintf("position %d (%q) has a different read-only setting", w.seq, w.name))
 		}
 	}
 	if len(todo) == 0 || c.unwind != nil && !undoing || c.checkpoint() && !undoing {
@@ -372,6 +378,16 @@ type undo struct {
 	opts options
 }
 
+// A deployment cannot discard an obligation recorded by an earlier worker.
+func (c *Context) registerUndo(p *position, key string, o options) {
+	u := undo{p.name, p, key + ":undo", o}
+	if o.compensated() {
+		c.undos = append(c.undos, u)
+	} else if p.undo && c.needed(u) {
+		c.block(fmt.Sprintf("position %d (%q) requires a local or HTTP undo handler", p.seq, p.name))
+	}
+}
+
 // needed reports whether the effect of the step may have happened.
 func (c *Context) needed(u undo) bool {
 	e := c.result(u.pos)
@@ -380,9 +396,13 @@ func (c *Context) needed(u undo) bool {
 	}
 	switch e.Type {
 	case "step_failed":
-		_, err := c.value(u.pos)
-		return u.pos.unsure || errors.Is(err, ErrOutcomeUnknown) ||
-			errors.Is(err, &Error{Code: "too_large"}) || errors.Is(err, &Error{Code: "invalid_json"})
+		// Registration can precede later parallel branches. Reading the error
+		// with value here would freeze the retry boundary too early.
+		var d struct {
+			Error Error `json:"error"`
+		}
+		return u.pos.unsure || json.Unmarshal(e.Data, &d) != nil || d.Error.Code == ErrOutcomeUnknown.Code ||
+			d.Error.Code == "too_large" || d.Error.Code == "invalid_json"
 	case "http_done":
 		var d struct {
 			Outcome string `json:"outcome"`

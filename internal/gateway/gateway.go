@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mukul-srv/ripwinkle/internal/store"
@@ -31,12 +33,14 @@ const (
 
 // Gateway is one gateway process or role.
 type Gateway struct {
-	id     string
-	store  *store.Store
-	bus    *wake.Bus
-	config Config
-	log    *slog.Logger
-	roots  *x509.CertPool // nil: those of the system
+	id          string
+	store       *store.Store
+	bus         *wake.Bus
+	config      Config
+	log         *slog.Logger
+	roots       *x509.CertPool // nil: those of the system
+	spoolErrors atomic.Uint64
+	unknown     atomic.Uint64
 }
 
 // New creates the spool directory.
@@ -185,8 +189,13 @@ func (g *Gateway) call(ctx context.Context, c *store.Call) {
 		return
 	}
 	o := r.send(conn, deadline)
+	if o.Outcome == store.Unknown {
+		g.unknown.Add(1)
+		g.log.Warn("gateway: unknown HTTP outcome; reconcile before manual retry", "run_id", c.RunID, "seq", c.Seq, "call_id", c.ID, "epoch", c.Epoch)
+	}
 	e := entry{Call: *c, Outcome: o, Final: o.Final}
 	if err := g.save(&e); err != nil {
+		g.spoolErrors.Add(1)
 		g.log.Error("gateway: the outcome is in memory only", "run_id", c.RunID, "seq", c.Seq, "error", err)
 	}
 	g.deliver(ctx, e)
@@ -277,6 +286,48 @@ func (g *Gateway) save(e *entry) error {
 	return dir.Sync()
 }
 
+// Metrics reads only file metadata, never response bodies or per-run labels.
+func (g *Gateway) Metrics(m map[string]float64) {
+	m["ripwinkle_gateway_unknown_total"] = float64(g.unknown.Load())
+	m["ripwinkle_spool_errors_total"] = float64(g.spoolErrors.Load())
+	// A failed database can leave a large backlog. Bound both memory and stats per scrape.
+	const budget = 256
+	dir, err := os.Open(g.config.Spool)
+	if err != nil {
+		m["ripwinkle_spool_unreadable"] = 1
+		return
+	}
+	defer dir.Close()
+	files, err := dir.ReadDir(budget + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		m["ripwinkle_spool_unreadable"] = 1
+		return
+	}
+	m["ripwinkle_spool_truncated"] = 0
+	if len(files) > budget {
+		m["ripwinkle_spool_truncated"] = 1
+		files = files[:budget]
+	}
+	var oldest, bytes float64
+	m["ripwinkle_spool_unreadable"] = 0
+	for _, file := range files {
+		if !strings.HasSuffix(file.Name(), ".json") {
+			continue
+		}
+		info, err := file.Info()
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				m["ripwinkle_spool_unreadable"] = 1
+			}
+			continue
+		}
+		oldest = max(oldest, time.Since(info.ModTime()).Seconds())
+		bytes += float64(info.Size())
+	}
+	m["ripwinkle_spool_oldest_seconds"] = oldest
+	m["ripwinkle_spool_bytes"] = bytes
+}
+
 // spooled returns the outcomes that an earlier process left.
 func (g *Gateway) spooled() (out []entry) {
 	files, err := os.ReadDir(g.config.Spool)
@@ -293,6 +344,7 @@ func (g *Gateway) spooled() (out []entry) {
 			err = json.Unmarshal(data, &e)
 		}
 		if err != nil || e.Call.ID == "" {
+			g.spoolErrors.Add(1)
 			g.log.Error("gateway: unreadable spool file", "file", e.file, "error", err)
 			continue
 		}

@@ -5,6 +5,25 @@ import (
 	"testing"
 )
 
+func TestOpenPositionsCanFinishBeyondByteThreshold(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	task := running(t, s)
+	for seq := range 8 {
+		add(t, s, task, seq, "step_intent", "job", `{}`)
+	}
+	sql(t, s, `UPDATE runs SET history_bytes = $2 WHERE id = $1`, task.Run.ID, MaxHistoryBytes-32)
+	for seq := range 8 {
+		add(t, s, task, seq, "step_completed", "job", `{"result":"`+strings.Repeat("x", 4096)+`"}`)
+	}
+	r := get(t, s, task.Run.ID)
+	if !r.NearLimit || r.HistoryBytes <= MaxHistoryBytes {
+		t.Fatal(r.HistoryBytes)
+	}
+	_, err := appendEv(s, task, 8, "step_intent", "next", `{}`)
+	wantErr(t, err, ErrHistoryFull)
+}
+
 func TestHistoryBytesLimitAndPaging(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

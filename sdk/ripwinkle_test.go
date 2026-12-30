@@ -224,6 +224,17 @@ func crashFlows(w *Worker, pool *pgxpool.Pool) {
 		}
 		return what, nil
 	}
+	Register(w, "gap", func(c *Context, _ string) ([]string, error) {
+		out := make([]string, 2)
+		read := func(ctx context.Context, _ string) (string, error) {
+			if os.Getenv("RIPWINKLE_HOLD_READ") == "1" {
+				<-ctx.Done()
+			}
+			return "read", nil
+		}
+		err := Parallel(c, Into(&out[0], "same", "write", read, ReadOnly()), Into(&out[1], "same", "write", do))
+		return out, err
+	})
 	Register(w, "chain", func(c *Context, _ string) (string, error) {
 		id := c.UUID()
 		a, err := Step(c, "a", "first", do)
@@ -265,10 +276,10 @@ func (p *process) kill() {
 	_ = p.Wait()
 }
 
-func (w *world) spawn() *process {
+func (w *world) spawn(env ...string) *process {
 	w.t.Helper()
 	p := &process{Cmd: exec.Command(os.Args[0], w.URL, w.dsn)}
-	p.Env = append(os.Environ(), "RIPWINKLE_TEST_ROLE=worker")
+	p.Env = append(append(os.Environ(), "RIPWINKLE_TEST_ROLE=worker"), env...)
 	p.Stdout, p.Stderr = &p.out, &p.out
 	must(w.t, p.Start())
 	w.t.Cleanup(func() {
@@ -318,6 +329,24 @@ func TestKilledWorker(t *testing.T) {
 	if !strings.HasPrefix(out, "first,hang ") {
 		t.Errorf("output %q", out)
 	}
+}
+
+func TestKilledParallelGap(t *testing.T) {
+	w := newWorld(t, nil)
+	first := w.spawn("RIPWINKLE_HOLD_READ=1")
+	id := w.start("gap", "")
+	eventually(t, "only the write is durable", func() bool {
+		return slices.Equal(w.events(id), []string{"1 step_intent", "1 step_completed"})
+	})
+	first.kill()
+	w.sql(`UPDATE runs SET lease_until = now() - interval '1 second' WHERE status = 'running'`)
+	w.spawn("RIPWINKLE_HOLD_READ=0")
+	var out []string
+	must(t, w.result(id, &out))
+	equal(t, "results", out, []string{"read", "write"})
+	var writes []string
+	must(t, w.pool.QueryRow(ctx, "SELECT array_agg(what) FROM calls").Scan(&writes))
+	equal(t, "writes", writes, []string{"write " + id + ":1:0"})
 }
 
 func TestKilledInCompensation(t *testing.T) {

@@ -48,7 +48,7 @@ const claim = async (workflow, worker = 'tester') => (await json('/v1/worker/cla
   { worker_id: worker, queue: 'default', workflows: [workflow], max: 1, wait_ms: 3000 }, TOKENS.worker)).tasks[0];
 
 async function logIn(page, token = TOKENS.admin) {
-  await page.goto('/');
+  await page.goto('/dashboard.html');
   await page.getByLabel('Token (admin or read)').fill(token);
   await page.keyboard.press('Enter');
   await base.expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();

@@ -59,21 +59,22 @@ type resetPosition struct {
 // position is one command of the live history or of this replay. One that is
 // neither used nor started was reset by a retry and waits for its command.
 type position struct {
-	seq      int
-	id       int64 // of its first event
-	next     int   // where a retry begins again if it failed; 0 until the function knows
-	name, fp string
-	used     bool // by a command of this replay
-	started  bool // has events
-	readOnly bool
-	intent   bool // its effect may have happened
-	undo     bool // the intent registers a compensation
-	unsure   bool // a failed attempt may have had its effect
-	attempt  int  // the last failed one
-	wait     *time.Time
-	child    string
-	unknown  int64 // the http_unknown event that asks for a check
-	done     *event
+	pairedWrite *position // a gap read must not orphan an identical effect in this batch
+	seq         int
+	id          int64 // of its first event
+	next        int   // where a retry begins again if it failed; 0 until the function knows
+	name, fp    string
+	used        bool // by a command of this replay
+	started     bool // has events
+	readOnly    bool
+	intent      bool // its effect may have happened
+	undo        bool // the intent registers a compensation
+	unsure      bool // a failed attempt may have had its effect
+	attempt     int  // the last failed one
+	wait        *time.Time
+	child       string
+	unknown     int64 // the http_unknown event that asks for a check
+	done        *event
 }
 
 // unwind is the stored unwind_started event.
@@ -235,6 +236,11 @@ func (c *Context) load() {
 		}
 		events, next = page.Events, page.Next
 	}
+	for _, p := range c.pos {
+		if p != nil && p.intent && p.readOnly {
+			c.block(fmt.Sprintf("position %d (%q) has both an intent and a read-only event", p.seq, p.name))
+		}
+	}
 	if c.cancelled && c.unwind == nil {
 		c.startUnwind()
 	}
@@ -297,7 +303,7 @@ func (c *Context) apply(e event) {
 	case "child_started":
 		p.child = d.Child
 	case "http_requested":
-		p.intent, p.unknown = true, 0
+		p.intent, p.undo, p.unknown = true, p.undo || d.Undo, 0
 	case "http_unknown":
 		p.unknown = e.ID
 	case "step_completed", "step_failed", "sleep_done", "signal_received", "signal_timeout", "child_done", "marker", "http_done":
@@ -338,6 +344,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		end = c.unwind.AtSeq
 	}
 	fp, gap, first := fingerprint(kind, name, input), -1, (*position)(nil)
+	var incompatible *position
 	// reset positions so far that no new command has replaced
 	spare := -c.replaced
 	effects, replace := false, false
@@ -352,7 +359,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 			if !undoing && seq == c.low {
 				c.low++
 			}
-		case p.fp == fp:
+		case p.fp == fp && (!p.started || p.readOnly == readOnly):
 			if first != nil && !c.healed {
 				c.healed = true
 				c.log.Warn("healed: the workflow issues its commands in another order than the history",
@@ -365,6 +372,9 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 			c.issued = append(c.issued, p)
 			return p
 		case p.started:
+			if p.fp == fp && incompatible == nil {
+				incompatible = p
+			}
 			if first == nil {
 				first = p
 			}
@@ -374,6 +384,12 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		default:
 			spare++
 		}
+	}
+	// Only a read can be missing from a parallel batch whose intents survived.
+	if incompatible != nil && !(readOnly && gap >= 0) {
+		c.mu.Unlock()
+		defer c.mu.Lock()
+		c.block(fmt.Sprintf("position %d (%q) has a different read-only setting", incompatible.seq, name))
 	}
 	if c.unwind != nil && !undoing {
 		return nil
@@ -388,7 +404,7 @@ func (c *Context) take(kind, name string, input json.RawMessage, readOnly, undoi
 		c.replaced++
 	}
 	// A gap never had an event, so no effect can have used its key.
-	p := &position{seq: gap, name: name, fp: fp, readOnly: readOnly, used: true}
+	p := &position{seq: gap, name: name, fp: fp, readOnly: readOnly, used: true, pairedWrite: incompatible}
 	if gap < 0 {
 		p.seq = len(c.pos)
 		c.pos = append(c.pos, p)

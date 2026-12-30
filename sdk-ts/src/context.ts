@@ -195,6 +195,7 @@ export interface Task {
  * nor started was reset by a retry and waits for its command.
  */
 interface Position {
+  pairedWrite?: Position;
   seq: number;
   id: number; // of its first event
   next: number; // where a retry begins again if it failed; 0 until the function knows
@@ -445,6 +446,9 @@ export class Execution implements Context {
         this.abandon(this.refusal(e));
       }
     }
+    for (const p of this.pos) {
+      if (p?.intent && p.readOnly) throw new Blocked(`position ${p.seq} (${JSON.stringify(p.name)}) has both an intent and a read-only event`);
+    }
     if (this.cancelled && !this.unwind) await this.startUnwind();
   }
 
@@ -485,6 +489,7 @@ export class Execution implements Context {
         break;
       case "http_requested":
         p.intent = true;
+        p.undo ||= !!d.undo;
         p.unknown = 0;
         break;
       case "http_unknown":
@@ -506,6 +511,7 @@ export class Execution implements Context {
     const fp = fingerprint(kind, name, input);
     let gap = -1;
     let first: Position | undefined;
+    let incompatible: Position | undefined;
     // reset positions so far that no new command has replaced
     let spare = -this.replaced;
     let effects = false;
@@ -516,7 +522,7 @@ export class Execution implements Context {
         if (gap < 0) gap = seq;
       } else if (p.used) {
         if (!undoing && seq === this.low) this.low++;
-      } else if (p.fp === fp) {
+      } else if (p.fp === fp && (!p.started || p.readOnly === readOnly)) {
         if (first && !this.healed) {
           this.healed = true;
           this.logger.warn("healed: the workflow issues its commands in another order than the history", { command: kind, name, position: seq });
@@ -526,6 +532,7 @@ export class Execution implements Context {
         this.issued.push(p);
         return p;
       } else if (p.started) {
+        if (p.fp === fp) incompatible ??= p;
         first ??= p;
         if (!p.readOnly) {
           effects = true;
@@ -534,6 +541,10 @@ export class Execution implements Context {
       } else {
         spare++;
       }
+    }
+    // Only a read can be missing from a parallel batch whose intents survived.
+    if (incompatible && !(readOnly && gap >= 0)) {
+      throw new Blocked(`position ${incompatible.seq} (${JSON.stringify(name)}) has a different read-only setting`);
     }
     if (this.unwind && !undoing) return undefined;
     if (gap < 0 && effects && !readOnly) {
@@ -544,6 +555,7 @@ export class Execution implements Context {
     }
     // A gap never had an event, so no effect can have used its key.
     const p = position(gap < 0 ? this.pos.length : gap, { name, fp, readOnly, used: true });
+    if (incompatible) p.pairedWrite = incompatible;
     this.pos[p.seq] = p;
     this.issued.push(p);
     return p;
@@ -865,8 +877,12 @@ export class Execution implements Context {
       }
       if (!s.pos) continue;
       s.key ||= this.key(s.pos.seq);
-      if (compensated(s.options)) this.undos.push({ name: s.name, pos: s.pos, key: s.key + ":undo", options: s.options });
+      if (!undoing) this.registerUndo(s.pos, s.key, s.options);
       if (!this.result(s.pos)) todo.push(s as Step & { pos: Position });
+    }
+    for (const { pos } of todo) {
+      const w = pos.pairedWrite;
+      if (w && !w.used) throw new Blocked(`position ${w.seq} (${JSON.stringify(w.name)}) has a different read-only setting`);
     }
     if (todo.length === 0 || (this.unwind && !undoing) || ((await this.checkpoint()) && !undoing)) return;
 
@@ -960,6 +976,15 @@ export class Execution implements Context {
     if (this.buffered > maxPayload) await this.append();
   }
 
+  /** A deployment cannot discard an obligation recorded by an earlier worker. */
+  private registerUndo(pos: Position, key: string, options: StepOptions) {
+    const u = { name: pos.name, pos, key: key + ":undo", options };
+    if (compensated(options)) this.undos.push(u);
+    else if (pos.undo && this.needed(u)) {
+      throw new Blocked(`position ${pos.seq} (${JSON.stringify(pos.name)}) requires a local or HTTP undo handler`);
+    }
+  }
+
   /** Whether the effect of the step may have happened. */
   private needed(u: Undo): boolean {
     const e = this.result(u.pos);
@@ -1023,7 +1048,7 @@ export class Execution implements Context {
     const p = this.take(undoing ? "undo" : "http", name, plain(id), false, undoing);
     if (!p) return undefined;
     const key = undoKey ?? this.key(p.seq);
-    if (compensated(o)) this.undos.push({ name, pos: p, key: key + ":undo", options: o });
+    if (!undoing) this.registerUndo(p, key, o);
     if (this.result(p) || (this.unwind && !undoing) || ((await this.checkpoint()) && !undoing)) return p;
 
     const data = {

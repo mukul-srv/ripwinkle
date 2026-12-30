@@ -69,9 +69,7 @@ func (c *Context) http(name string, r Request, o options, undoKey string) (json.
 	key := undoKey
 	if !undoing {
 		key = c.key(p.seq)
-		if o.compensated() {
-			c.undos = append(c.undos, undo{name, p, key + ":undo", o})
-		}
+		c.registerUndo(p, key, o)
 	}
 	if c.result(p) != nil || c.unwind != nil && !undoing || c.checkpoint() && !undoing {
 		return c.value(p)

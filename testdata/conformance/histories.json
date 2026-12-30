@@ -1678,6 +1678,146 @@
     ]
   },
   {
+    "name": "cancel blocks when the recorded undo handler was removed",
+    "program": [{ "op": "step", "name": "a", "catch": true }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_intent", "name": "a", "data": { "undo": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2, "seq": 0, "type": "step_completed", "name": "a", "data": { "result": "reserved" },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        { "id": 3, "seq": null, "type": "unwind_started", "data": { "at_seq": 1, "reason": "cancel", "open": [] } }
+      ],
+      "cancel_reason": "cancel"
+    },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 0 (\"a\") requires a local or HTTP undo handler" },
+      "status": "blocked"
+    }]]
+  },
+  {
+    "name": "an open compensated intent blocks before another attempt without its handler",
+    "program": [{ "op": "step", "name": "a" }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_intent", "name": "a", "data": { "undo": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 0 (\"a\") requires a local or HTTP undo handler" },
+      "status": "blocked"
+    }]]
+  },
+  {
+    "name": "an unsure attempt still needs the removed handler after a known failure",
+    "program": [{ "op": "step", "name": "a" }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_intent", "name": "a", "data": { "undo": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2, "seq": 0, "type": "step_attempt_failed", "name": "a",
+          "data": { "attempt": 1, "error": { "code": "outcome_unknown" } },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3, "seq": 0, "type": "step_failed", "name": "a",
+          "data": { "attempt": 2, "error": { "code": "refused", "message": "full" } },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 0 (\"a\") requires a local or HTTP undo handler" },
+      "status": "blocked"
+    }]]
+  },
+  {
+    "name": "a known failure needs no handler and preserves the parallel retry boundary",
+    "program": [
+      { "op": "parallel", "steps": [{ "op": "step", "name": "a" }, { "op": "step", "name": "b" }] }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_intent", "name": "a", "data": { "undo": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2, "seq": 0, "type": "step_failed", "name": "a",
+          "data": { "attempt": 1, "error": { "code": "refused", "message": "full" } },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 3, "seq": 1, "type": "step_completed", "name": "b", "data": { "result": "ok" },
+          "fp": "edf8cb7b27c0b1a5251aceaa5972ca5164f58d6ee091f7f5b8f9c565779db2fe"
+        }
+      ]
+    },
+    "want": [["finish", {
+      "error": { "code": "refused", "message": "a: full" },
+      "failed_seqs": [0], "next_seq": 2, "status": "dead"
+    }]]
+  },
+  {
+    "name": "cancel blocks when an HTTP request lost its undo handler",
+    "program": [{
+      "op": "http", "name": "pay",
+      "request": { "method": "POST", "url": "https://x.test/pay", "headers": { "X-A": "1" }, "body": "{\"a\":1}" }
+    }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "http_requested", "name": "pay", "data": { "undo": true },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2, "seq": 0, "type": "http_done", "name": "pay", "data": { "outcome": "answered", "status": 200 },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        { "id": 3, "seq": null, "type": "unwind_started", "data": { "at_seq": 1, "reason": "cancel", "open": [] } }
+      ],
+      "cancel_reason": "cancel"
+    },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 0 (\"pay\") requires a local or HTTP undo handler" },
+      "status": "blocked"
+    }]]
+  },
+  {
+    "name": "an unsent HTTP request needs no handler after deployment",
+    "program": [{
+      "op": "http", "name": "pay",
+      "request": { "method": "POST", "url": "https://x.test/pay", "headers": { "X-A": "1" }, "body": "{\"a\":1}" }
+    }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "http_requested", "name": "pay", "data": { "undo": true },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        },
+        {
+          "id": 2, "seq": 0, "type": "http_done", "name": "pay",
+          "data": { "outcome": "not_sent", "error": { "code": "connect", "message": "refused" } },
+          "fp": "6a1cb4dbafed4ea1bcdb5b749128f559deda986910798de2e3e8bf94c0b163d5"
+        }
+      ]
+    },
+    "want": [["finish", {
+      "error": { "code": "connect", "message": "pay: refused" },
+      "failed_seqs": [0], "next_seq": 1, "status": "dead"
+    }]]
+  },
+  {
     "name": "cancel",
     "program": [
       {
@@ -2224,6 +2364,113 @@
         }
       ]
     ]
+  },
+  {
+    "name": "an unpaired read cannot orphan an identical effect across a gap",
+    "program": [{ "op": "step", "name": "a", "mode": "readOnly" }],
+    "task": { "events": [{
+      "id": 1, "seq": 1, "type": "step_intent", "name": "a", "data": {},
+      "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+    }] },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 1 (\"a\") has a different read-only setting" },
+      "status": "blocked"
+    }]]
+  },
+  {
+    "name": "a missing parallel read must not take its identical write",
+    "program": [
+      {
+        "op": "parallel",
+        "steps": [
+          { "op": "step", "name": "a", "mode": "readOnly" },
+          { "op": "step", "name": "a" }
+        ]
+      }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 1, "type": "step_intent", "name": "a", "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2, "seq": 1, "type": "step_completed", "name": "a",
+          "data": { "result": "original effect", "attempt": 1 },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [
+      ["events", { "events": [
+        {
+          "data": { "attempt": 1, "read_only": true, "result": "run-1:0:0" },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df",
+          "name": "a", "seq": 0, "type": "step_completed"
+        }
+      ] }],
+      ["finish", { "output": ["run-1:0:0", "original effect"], "status": "succeeded" }]
+    ]
+  },
+  {
+    "name": "reordered read and write with identical fingerprints keep their results",
+    "program": [
+      { "op": "step", "name": "a" },
+      { "op": "step", "name": "a", "mode": "readOnly" }
+    ],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_completed", "name": "a",
+          "data": { "result": "read", "read_only": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2, "seq": 1, "type": "step_completed", "name": "a",
+          "data": { "result": "write" },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [["finish", { "output": ["write", "read"], "status": "succeeded" }]]
+  },
+  {
+    "name": "deploying a write over a recorded read blocks before the write",
+    "program": [{ "op": "step", "name": "a" }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_completed", "name": "a",
+          "data": { "result": "read", "read_only": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 0 (\"a\") has a different read-only setting" },
+      "status": "blocked"
+    }]]
+  },
+  {
+    "name": "an intent and a read-only result at one position are ambiguous",
+    "program": [{ "op": "step", "name": "a", "mode": "readOnly" }],
+    "task": {
+      "events": [
+        {
+          "id": 1, "seq": 0, "type": "step_intent", "name": "a", "data": {},
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        },
+        {
+          "id": 2, "seq": 0, "type": "step_completed", "name": "a",
+          "data": { "result": "read", "read_only": true },
+          "fp": "91015d4c204112afa2cc89d483dd3dc55a5136f863968b1daa94a0a23d8c34df"
+        }
+      ]
+    },
+    "want": [["finish", {
+      "error": { "code": "blocked", "message": "position 0 (\"a\") has both an intent and a read-only event" },
+      "status": "blocked"
+    }]]
   },
   {
     "name": "reordered effects heal",
