@@ -55,7 +55,7 @@ async function visit(page, check) {
 
 test.describe('login and role', () => {
   test('a wrong token is refused', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/dashboard.html');
     await page.getByLabel('Token (admin or read)').fill('nonsense');
     await page.keyboard.press('Enter');
     await expect(page.getByRole('alert')).toHaveText('The token was not accepted.');
@@ -241,7 +241,7 @@ test('the keyboard alone does the work', async ({ page, browserName }) => {
     }
     await expect(target).toBeFocused();
   };
-  await page.goto('/');
+  await page.goto('/dashboard.html');
   await expect(page.getByLabel('Token (admin or read)')).toBeFocused();
   await page.keyboard.type(TOKENS.admin);
   await page.keyboard.press('Enter');
@@ -282,11 +282,21 @@ for (const scheme of ['light', 'dark']) {
       expect(violations.flatMap((v) => v.nodes.filter((n) => !wrong(n)).map((n) => `${v.id} ${n.target}: ${n.any[0]?.message}`)), where).toEqual([]);
     };
     await page.goto('/');
+    await scan('landing');
+    await page.getByRole('link', { name: 'Open dashboard' }).click();
+    await expect(heading(page, 'Log in')).toBeVisible();
     await scan('login');
     await logIn(page);
     await visit(page, scan);
   });
 }
+
+test('old dashboard bookmarks still open the requested page', async ({ page }) => {
+  await page.goto('/#/queues');
+  await page.getByLabel('Token (admin or read)').fill(TOKENS.admin);
+  await page.keyboard.press('Enter');
+  await expect(heading(page, 'Queues')).toBeVisible();
+});
 
 test('the timeline is a chart and a list', async ({ page }) => {
   await seedTimeline();
@@ -801,7 +811,7 @@ test('going back from a question does not mark the button as done', async ({ pag
 });
 
 test('an error preview that is cut or empty is not shown as JSON', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/dashboard.html');
   const shown = await page.evaluate(async () => {
     const { errorText } = await import('/dom.js');
     return ['{"message":"caf\\u00', '{"message":"a\\nb \\u2', '{"message":"at C:\\\\u', '{"code":"x","message":""}', 'plain']
@@ -840,7 +850,7 @@ const LIGHT = 'rgb(233, 229, 218)';
 
 test('dark is the default, and the choice of light is remembered', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
-  await page.goto('/');
+  await page.goto('/dashboard.html');
   await expect(heading(page, 'Log in')).toBeVisible();
   expect(await ground(page)).toBe(DARK);
   await expect(theme(page)).toHaveAttribute('aria-pressed', 'false');
@@ -869,7 +879,7 @@ test('the theme can be changed without storage', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } });
   });
-  await page.goto('/');
+  await page.goto('/dashboard.html');
   await theme(page).click();
   await expect.poll(() => ground(page)).toBe(LIGHT);
   await expect(theme(page)).toHaveAttribute('aria-pressed', 'true');

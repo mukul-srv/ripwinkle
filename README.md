@@ -28,7 +28,7 @@ cd ripwinkle
 docker compose --profile server up -d --build --wait
 ```
 
-This starts Postgres, Redis and the server. The dashboard is at http://127.0.0.1:7233; its token is `ripwinkle-dev`.
+This starts Postgres, Redis and the server. Open http://127.0.0.1:7233 for the recovery walkthrough or go straight to the [dashboard](http://127.0.0.1:7233/dashboard.html). The local Compose token is `ripwinkle-dev`.
 
 Now run the example order saga, which reserves stock, charges a card and ships:
 

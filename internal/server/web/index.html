@@ -3,34 +3,49 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ripwinkle</title>
+<title>Ripwinkle · Durable workflows for Go and TypeScript</title>
+<meta name="description" content="Run Go and TypeScript workflows that resume after a crash. See how an order recovers, then inspect your own runs.">
 <link rel="icon" href="data:,">
+<script src="/landing.js"></script>
 <script src="/theme.js"></script>
 <link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.js"></script>
+<link rel="stylesheet" href="/landing.css">
 </head>
-<body>
-<a class="skip" href="#main" id="skip">Skip to content</a>
+<body class="welcome">
+<a class="skip" href="#main">Skip to content</a>
 <header>
-<strong>Ripwinkle</strong>
-<nav aria-label="Main" id="nav" hidden>
-<a href="#/">Overview</a>
-<a href="#/runs" aria-describedby="need-words">Runs <b id="need" aria-hidden="true"></b></a>
-<a href="#/schedules">Schedules</a>
-<a href="#/queues">Queues</a>
-<a href="#/workers">Workers</a>
-</nav>
-<span id="need-words" class="vh"></span>
-<span id="live" role="status"></span>
-<span id="role" class="muted"></span>
-<button type="button" id="theme" aria-label="Light theme" aria-pressed="false">
-<svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
-<svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
-</button>
-<button type="button" id="logout" hidden>Log out</button>
+  <strong>Ripwinkle</strong>
+  <a href="https://github.com/mukul-srv/ripwinkle">GitHub</a>
+  <button type="button" id="theme" aria-label="Light theme" aria-pressed="false">
+    <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg>
+    <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg>
+  </button>
 </header>
-<p id="message" role="alert"></p>
-<main id="main" tabindex="-1"></main>
-<noscript>The dashboard needs JavaScript.</noscript>
+<main id="main" tabindex="-1">
+  <section class="intro">
+    <div>
+      <h1>Pick up where the worker stopped.</h1>
+      <p>Write a workflow in Go or TypeScript. Ripwinkle saves each completed step in Postgres so another worker can resume the job after a crash.</p>
+      <div class="choices"><a class="enter" href="/dashboard.html">Open dashboard <span aria-hidden="true">↗</span></a><a href="#install">Set up locally</a></div>
+    </div>
+    <figure>
+      <figcaption>Example order <span>3 steps</span></figcaption>
+      <ol>
+        <li><b>Reserve stock</b><span>Saved ✓</span></li>
+        <li><b>Charge card</b><span>Saved ✓</span></li>
+        <li class="break"><b>Worker stopped</b><span>New worker ↓</span></li>
+        <li class="resume"><b>Ship order</b><span>Resume here</span></li>
+      </ol>
+      <p>The charge was recorded before the crash. The next worker reads that result and moves on to shipping.</p>
+    </figure>
+  </section>
+  <section id="install">
+    <div><h2>Run it locally</h2><p>Start the server with Docker Compose. To run the <a href="https://github.com/mukul-srv/ripwinkle#quickstart">example order</a>, you’ll also need Go 1.27.</p></div>
+    <pre tabindex="0" role="region" aria-label="Local setup commands"><code>git clone https://github.com/mukul-srv/ripwinkle
+cd ripwinkle
+docker compose --profile server up -d --build --wait</code></pre>
+  </section>
+  <details><summary>What if a payment goes through just before the crash?</summary><p>If the worker hasn’t recorded the result, it may try again. Pass the step key to a payment provider that deduplicates requests, or check the payment before retrying. <a href="https://github.com/mukul-srv/ripwinkle#guarantees-and-limits">Read the guarantees</a>.</p></details>
+</main>
 </body>
 </html>

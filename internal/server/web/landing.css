@@ -1,0 +1,50 @@
+body.welcome { display:block; height:auto; overflow:visible; max-width:1440px; padding:20px clamp(18px,5vw,76px) 48px }
+.welcome main { display:block; overflow:visible; padding:0 }
+.welcome header { padding-bottom:18px; border-bottom:1px solid var(--line); margin:0 }
+.welcome header strong { margin-right:auto }
+.welcome a { text-underline-offset:.24em }
+.welcome header a,.choices a { display:inline-flex; align-items:center; min-height:44px; font-weight:700 }
+.intro,#install { display:grid; grid-template-columns:1.1fr 1fr; align-items:center; gap:clamp(32px,6vw,100px); border-bottom:1px solid var(--line) }
+.intro { padding:clamp(44px,8vh,112px) 0 }
+.intro h1 { font-size:clamp(3.25rem,6vw,5.8rem); line-height:.98; letter-spacing:-.04em; font-stretch:100%; text-wrap:balance }
+.welcome p { max-width:48ch; line-height:1.55; color:var(--text-2) }
+.intro h1 + p { margin-top:26px; font-size:clamp(1.1rem,1.5vw,1.3rem) }
+.choices { display:flex; flex-wrap:wrap; gap:8px 24px; margin-top:30px }
+.choices .enter { background:var(--text); color:var(--bg); text-decoration:none; border-radius:40px; padding:15px 24px; gap:18px }
+.enter span { font-size:1.35rem; line-height:1 }
+.intro figcaption,.intro li { display:flex; align-items:center; justify-content:space-between; gap:10px }
+.intro figcaption { padding:0 4px 14px; font-weight:700 }
+.intro figcaption span { color:var(--text-2); font-weight:500 }
+.intro li { background:var(--ok); color:var(--ink); border-radius:18px; min-height:clamp(75px,10vh,110px); padding:14px 6%; margin-bottom:5px; mask:radial-gradient(circle at 0 50%,transparent 8px,black 9px) left/51% 100% no-repeat,radial-gradient(circle at 100% 50%,transparent 8px,black 9px) right/51% 100% no-repeat }
+.intro li b { font-size:clamp(1.3rem,2.2vw,2rem); letter-spacing:-.03em; font-weight:800 }
+.intro li span { border-left:2px dashed currentColor; font-weight:700; padding:8px 0 8px 5%; min-width:32% }
+.intro .break { color:var(--text); background:none; min-height:54px; mask:none }
+.intro .break b { font-size:1rem; letter-spacing:0; font-weight:600 }
+.intro .break span { border:none; color:var(--text-2) }
+.intro .resume { background:var(--active) }
+.intro figure p { margin:16px 4px 0; max-width:54ch }
+#install { padding:36px 0; scroll-margin-top:16px }
+#install h2 { font-size:clamp(1.65rem,2.6vw,2.25rem); margin-bottom:12px }
+.intro .break::after { content:''; order:1; flex:1; border-top:2px dashed var(--line) }
+.intro .break span { order:2; min-width:auto; padding-left:0 }
+#install pre { background:var(--surface); color:var(--text); min-width:0; padding:20px; line-height:1.9; border-radius:16px; white-space:pre; overflow:auto }
+.welcome details { padding:18px 0 }
+.welcome summary { cursor:pointer; padding:12px 0; font-weight:700; min-height:44px }
+.welcome details p { max-width:68ch }
+@media (hover:hover) { .choices .enter:hover { background:var(--ok); color:var(--ink) } }
+@media (prefers-reduced-motion:no-preference) {
+  .enter span { transition:transform var(--mid) var(--ease) }
+  .enter:is(:hover,:focus-visible) span { transform:translate(2px,-2px) }
+  .intro .resume { animation:resume var(--long) var(--ease) backwards }
+  @keyframes resume { from { transform:translateY(10px); opacity:.65 } }
+}
+@media (max-width:860px) {
+  .intro,#install { grid-template-columns:minmax(0,1fr); gap:32px }
+  .intro h1 { font-size:clamp(2.6rem,10vw,4.5rem); max-width:14ch }
+  .intro h1 + p { margin-top:18px }
+  .choices { margin-top:20px }
+  .intro li span { font-size:.875rem; min-width:36% }
+  .intro li { padding-inline:18px }
+  .welcome header { gap:10px }
+  #install { gap:18px }
+}
